@@ -2,49 +2,60 @@ import { useEffect, useState } from "react";
 import { Spiral, useSharedState, useOwnState, useRoomMembers, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Choice, Stack, Fill, Meta, List, Row, Avatar, Only } from "@spiral/ui";
 
-// The post's own words — and this template's own questions — in the
-// language of whoever is looking at it. Answers are kept by index, so two
-// people reading in two languages take the same quiz.
+// THE OWNER'S WORDS. The agent writes them from the owner's answer — the
+// questions, their options and which one is right — as plain strings in the
+// owner's language: one language, as written, for every reader. Until then
+// they are the catalogue's example, capitals, and an example speaks each
+// viewer's language ({ uk, ru, en }, read through `said`, § 5.81). Answers
+// are kept by index, so two people reading in two languages take one quiz.
+const QUIZ = [
+  {
+    q: { uk: "Столиця Австралії?", ru: "Столица Австралии?", en: "Capital of Australia?" },
+    options: [{ uk: "Сідней", ru: "Сидней", en: "Sydney" }, { uk: "Канберра", ru: "Канберра", en: "Canberra" }, { uk: "Мельбурн", ru: "Мельбурн", en: "Melbourne" }],
+    answer: 1,
+  },
+  {
+    q: { uk: "Столиця Канади?", ru: "Столица Канады?", en: "Capital of Canada?" },
+    options: [{ uk: "Торонто", ru: "Торонто", en: "Toronto" }, { uk: "Ванкувер", ru: "Ванкувер", en: "Vancouver" }, { uk: "Оттава", ru: "Оттава", en: "Ottawa" }],
+    answer: 2,
+  },
+  {
+    q: { uk: "Столиця Туреччини?", ru: "Столица Турции?", en: "Capital of Turkey?" },
+    options: [{ uk: "Анкара", ru: "Анкара", en: "Ankara" }, { uk: "Стамбул", ru: "Стамбул", en: "Istanbul" }, { uk: "Ізмір", ru: "Измир", en: "Izmir" }],
+    answer: 0,
+  },
+];
+
+// The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
-    questions: [
-      { q: "Столиця Австралії?", options: ["Сідней", "Канберра", "Мельбурн"] },
-      { q: "Столиця Канади?", options: ["Торонто", "Ванкувер", "Оттава"] },
-      { q: "Столиця Туреччини?", options: ["Анкара", "Стамбул", "Ізмір"] },
-    ],
     progress: (i, n, done) => `Питання ${i} з ${n} · пройшли ${done}`,
     yours: (s, n) => `Твій результат: ${s}/${n}`,
     waiting: (done) => `Пройшли ${done} · чекаємо на інших`, all: (done) => `Пройшли всі: ${done}`, right: "Правильно!", wrong: (a) => `Ні — ${a}`,
     line: (name, s, n, done) => `${name}: ${s}/${n} · пройшли ${done}`,
   },
   ru: {
-    questions: [
-      { q: "Столица Австралии?", options: ["Сидней", "Канберра", "Мельбурн"] },
-      { q: "Столица Канады?", options: ["Торонто", "Ванкувер", "Оттава"] },
-      { q: "Столица Турции?", options: ["Анкара", "Стамбул", "Измир"] },
-    ],
     progress: (i, n, done) => `Вопрос ${i} из ${n} · прошли ${done}`,
     yours: (s, n) => `Твой результат: ${s}/${n}`,
     waiting: (done) => `Прошли ${done} · ждём остальных`, all: (done) => `Прошли все: ${done}`, right: "Верно!", wrong: (a) => `Нет — ${a}`,
     line: (name, s, n, done) => `${name}: ${s}/${n} · прошли ${done}`,
   },
   en: {
-    questions: [
-      { q: "Capital of Australia?", options: ["Sydney", "Canberra", "Melbourne"] },
-      { q: "Capital of Canada?", options: ["Toronto", "Vancouver", "Ottawa"] },
-      { q: "Capital of Turkey?", options: ["Ankara", "Istanbul", "Izmir"] },
-    ],
     progress: (i, n, done) => `Question ${i} of ${n} · ${done} finished`,
     yours: (s, n) => `Your score: ${s}/${n}`,
     waiting: (done) => `${done} finished · waiting for the rest`, all: (done) => `Everyone finished: ${done}`, right: "Right!", wrong: (a) => `No — ${a}`,
     line: (name, s, n, done) => `${name}: ${s}/${n} · ${done} finished`,
   },
 };
-const ANSWERS = [1, 2, 0];
+const ANSWERS = QUIZ.map((q) => q.answer);
 
 // The viewer's language — or, from a runtime older than the host saying it,
 // the frame's own, which is the phone's.
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
+// The owner's words are a string, the same for every reader; the example is
+// { uk, ru, en } and follows the viewer.
+const said = (words, l = language()) =>
+  typeof words === "string" ? words : words?.[l] ?? words?.en ?? Object.values(words ?? {})[0] ?? "";
 // The line an action writes to the card, once per language, so each reader's
 // phone shows its own (§ 5.68).
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
@@ -55,7 +66,7 @@ const doneOf = (own) => ANSWERS.every((_, i) => typeof own?.[`a${i}`] === "numbe
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const QUESTIONS = w.questions.map((q, i) => ({ ...q, answer: ANSWERS[i] }));
+  const QUESTIONS = QUIZ.map((q) => ({ q: said(q.q), options: q.options.map((o) => said(o)), answer: q.answer }));
   const [state, apply] = useSharedState();
   const [mine, setMine] = useOwnState();
   const members = useRoomMembers();
@@ -69,7 +80,7 @@ export default function App() {
   const nameOf = (id) => members?.find((m) => m.userId === id)?.displayName ?? id.split(":")[0].replace("@", "");
   const results = Object.entries(by)
     .filter(([, own]) => doneOf(own))
-    .map(([id, own]) => ({ id, name: nameOf(id), score: scoreOf(own) }))
+    .map(([id, own]) => ({ id, name: nameOf(id), avatarUrl: members?.find((m) => m.userId === id)?.avatarUrl, score: scoreOf(own) }))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
   // The answer shows before the next question takes its place: the picked
@@ -152,9 +163,9 @@ export default function App() {
             {(r) => (
               <Row between>
                 <Row style={{ flex: 1, minWidth: 0 }}>
-                  <Avatar name={r.name} userId={r.id} size={28} />
+                  <Avatar name={r.name} userId={r.id} src={r.avatarUrl} size={28} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <Text variant="body" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</Text>
+                    <Text variant="body" truncate>{r.name}</Text>
                   </div>
                 </Row>
                 <Text variant="body">{r.score}/{QUESTIONS.length}</Text>

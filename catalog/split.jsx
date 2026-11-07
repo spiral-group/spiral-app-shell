@@ -88,7 +88,7 @@ export default function App() {
     <Scene theme="paper">
       <Stack>
         <Text variant="title">{w.title}</Text>
-        <Input kind="number" value={draft ?? (amount ? String(amount) : "")} onChange={onAmount} placeholder={`${w.amount}, ${CURRENCY}`} />
+        <Input kind="number" value={draft ?? (amount ? String(amount) : "")} onChange={onAmount} label={`${w.amount}, ${CURRENCY}`} />
         <Row between>
           <Stack gap={2}>
             <Meta>{w.people}</Meta>

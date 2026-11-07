@@ -10,7 +10,11 @@
         "dice",
         "poll",
         "split",
-        "mood"
+        "mood",
+        "shared-list",
+        "when-meet",
+        "group-goal",
+        "whose-turn"
       ],
       "titles": {
         "ru": "Решить",
@@ -26,7 +30,11 @@
         "four-in-row",
         "dots",
         "rps",
-        "sea-battle"
+        "sea-battle",
+        "draughts",
+        "sun-moon",
+        "five-dice",
+        "backgammon"
       ],
       "titles": {
         "ru": "Вдвоём",
@@ -39,7 +47,11 @@
       "items": [
         "flappy",
         "dino",
-        "lumberjack"
+        "lumberjack",
+        "star-merge",
+        "block-tower",
+        "caterpillar",
+        "fishing"
       ],
       "titles": {
         "ru": "На рекорд",
@@ -77,7 +89,8 @@
       "title": "Привітати",
       "items": [
         "card",
-        "countdown"
+        "countdown",
+        "rsvp"
       ],
       "titles": {
         "ru": "Поздравить",
@@ -89,7 +102,15 @@
       "title": "Пограти",
       "items": [
         "quiz",
-        "scoreboard"
+        "scoreboard",
+        "blind-answers",
+        "most-likely",
+        "truth-dare",
+        "word-chain",
+        "chat-bingo",
+        "snowman",
+        "daily-word",
+        "quiz-night"
       ],
       "titles": {
         "ru": "Поиграть",
@@ -100,7 +121,8 @@
       "id": "draw",
       "title": "Помалювати",
       "items": [
-        "paint"
+        "paint",
+        "draw-guess"
       ],
       "titles": {
         "ru": "Порисовать",
@@ -172,7 +194,7 @@
     {
       "id": "quiz",
       "title": "Вікторина",
-      "description": "Три питання про столиці, результати всіх поруч",
+      "description": "Ваші питання, результати всіх поруч",
       "aspect": "4:3",
       "source": "quiz.jsx",
       "titles": {
@@ -180,8 +202,13 @@
         "en": "Quiz"
       },
       "descriptions": {
-        "ru": "Три вопроса о столицах, результаты всех рядом",
-        "en": "Three capital-city questions, everyone's score beside"
+        "ru": "Ваши вопросы, результаты всех рядом",
+        "en": "Your questions, everyone's score beside"
+      },
+      "asks": {
+        "uk": "Про що вікторина? Напишіть питання, варіанти й правильну відповідь.",
+        "ru": "О чём викторина? Напишите вопросы, варианты и правильный ответ.",
+        "en": "What's the quiz about? Give the questions, the options and the right answer."
       }
     },
     {
@@ -278,7 +305,7 @@
       "id": "split",
       "title": "Розділити рахунок",
       "description": "Сума, чайові, порівну — і всі бачать одне число",
-      "aspect": "4:3",
+      "aspect": "1:1",
       "source": "split.jsx",
       "titles": {
         "ru": "Разделить счёт",
@@ -497,6 +524,361 @@
       "descriptions": {
         "ru": "Флот видите только вы; телефон сам отвечает «мимо» или «попадание»",
         "en": "Only you see your fleet; your phone answers «miss» or «hit» by itself"
+      }
+    },
+    {
+      "id": "shared-list",
+      "aspect": "1:1",
+      "source": "shared-list.jsx",
+      "title": "Спільний список",
+      "description": "Покупки чи справи: кожен дописує, відмічає й просить когось",
+      "titles": {
+        "ru": "Общий список",
+        "en": "Shared list"
+      },
+      "descriptions": {
+        "ru": "Покупки или дела: каждый дописывает, отмечает и просит кого-то",
+        "en": "Shopping or to-dos: everyone adds, ticks off and asks someone"
+      }
+    },
+    {
+      "id": "blind-answers",
+      "aspect": "1:1",
+      "source": "blind-answers.jsx",
+      "title": "Відповіді наосліп",
+      "description": "Кожен пише свою відповідь у конверт — відкриваються всі разом",
+      "titles": {
+        "ru": "Ответы вслепую",
+        "en": "Blind answers"
+      },
+      "descriptions": {
+        "ru": "Каждый пишет свой ответ в конверт — открываются все вместе",
+        "en": "Everyone seals an answer in an envelope; they all open together"
+      }
+    },
+    {
+      "id": "most-likely",
+      "aspect": "1:1",
+      "source": "most-likely.jsx",
+      "title": "Хто найімовірніше…",
+      "description": "Варіанти — люди з кімнати, голоси видно після свого",
+      "titles": {
+        "ru": "Кто скорее всего…",
+        "en": "Who's most likely to…"
+      },
+      "descriptions": {
+        "ru": "Варианты — люди из комнаты, голоса видно после своего",
+        "en": "The options are the people in the room; see the votes after yours"
+      }
+    },
+    {
+      "id": "rsvp",
+      "aspect": "1:1",
+      "source": "rsvp.jsx",
+      "title": "Хто йде?",
+      "description": "Іду, можливо чи ні; на картці — відлік, а хто мовчить, тому нагадають",
+      "titles": {
+        "ru": "Кто идёт?",
+        "en": "Who's coming?"
+      },
+      "descriptions": {
+        "ru": "Иду, возможно или нет; на карточке — отсчёт, а кто молчит, тому напомнят",
+        "en": "Going, maybe or can't; the card counts down, and the silent get a reminder"
+      },
+      "asks": {
+        "uk": "Що за подія, де і коли (дата й час)?",
+        "ru": "Что за событие, где и когда (дата и время)?",
+        "en": "What is it, where, and when (date and time)?"
+      }
+    },
+    {
+      "id": "when-meet",
+      "aspect": "1:1",
+      "source": "when-meet.jsx",
+      "title": "Коли зустрінемось",
+      "description": "Кожен відмічає свій час — видно, коли зручно найбільшій кількості людей",
+      "titles": {
+        "ru": "Когда встретимся",
+        "en": "When can we meet"
+      },
+      "descriptions": {
+        "ru": "Каждый отмечает своё время — видно, когда удобно больше всего людей",
+        "en": "Everyone marks their times; see when suits the most people"
+      },
+      "asks": {
+        "uk": "Що плануємо, на які дні й на який час?",
+        "ru": "Что планируем, на какие дни и на какое время?",
+        "en": "What are we planning, on which days and at what times?"
+      }
+    },
+    {
+      "id": "group-goal",
+      "aspect": "1:1",
+      "source": "group-goal.jsx",
+      "title": "Спільна ціль",
+      "description": "Кроки, кілометри, сторінки: кожен додає своє, шкала заповнюється разом",
+      "titles": {
+        "ru": "Общая цель",
+        "en": "Group goal"
+      },
+      "descriptions": {
+        "ru": "Шаги, километры, страницы: каждый добавляет своё, шкала заполняется вместе",
+        "en": "Steps, kilometres, pages: everyone adds theirs and the bar fills together"
+      },
+      "asks": {
+        "uk": "До чого йдемо, скільки треба і в чому рахуємо?",
+        "ru": "К чему идём, сколько нужно и в чём считаем?",
+        "en": "What are you working towards, how much, and in what?"
+      }
+    },
+    {
+      "id": "whose-turn",
+      "aspect": "1:1",
+      "source": "whose-turn.jsx",
+      "title": "Чия черга",
+      "description": "Справа йде по колу: хто зробив, той передає наступному",
+      "titles": {
+        "ru": "Чья очередь",
+        "en": "Whose turn"
+      },
+      "descriptions": {
+        "ru": "Дело идёт по кругу: кто сделал, тот передаёт следующему",
+        "en": "A chore goes round: whoever does it passes it to the next"
+      },
+      "asks": {
+        "uk": "Яка справа і на скільки днів чия черга?",
+        "ru": "Какое дело и на сколько дней чья очередь?",
+        "en": "What's the chore, and how many days is a turn?"
+      }
+    },
+    {
+      "id": "star-merge",
+      "aspect": "1:1",
+      "source": "star-merge.jsx",
+      "title": "Зоряне злиття",
+      "description": "Зсувайте однакове, зліпіть із пилу зорю; чат веде таблицю",
+      "titles": {
+        "ru": "Звёздное слияние",
+        "en": "Star merge"
+      },
+      "descriptions": {
+        "ru": "Сдвигайте одинаковое, слепите из пыли звезду; чат ведёт таблицу",
+        "en": "Slide alike together and build a star from dust; the chat keeps the table"
+      }
+    },
+    {
+      "id": "draw-guess",
+      "aspect": "1:1",
+      "source": "draw-guess.jsx",
+      "title": "Малюю — вгадуй",
+      "description": "Один малює потаємне слово, решта вгадує",
+      "titles": {
+        "ru": "Рисую — угадывай",
+        "en": "I draw, you guess"
+      },
+      "descriptions": {
+        "ru": "Один рисует тайное слово, остальные угадывают",
+        "en": "One draws a secret word, the rest guess it"
+      }
+    },
+    {
+      "id": "truth-dare",
+      "aspect": "1:1",
+      "source": "truth-dare.jsx",
+      "title": "Правда чи дія",
+      "description": "Пляшка обирає, ви обираєте правду чи дію",
+      "titles": {
+        "ru": "Правда или действие",
+        "en": "Truth or dare"
+      },
+      "descriptions": {
+        "ru": "Бутылка выбирает, вы — правду или действие",
+        "en": "The bottle picks you, you pick truth or dare"
+      }
+    },
+    {
+      "id": "word-chain",
+      "aspect": "1:1",
+      "source": "word-chain.jsx",
+      "title": "Ланцюжок слів",
+      "description": "Кожне слово — з останньої літери попереднього",
+      "titles": {
+        "ru": "Цепочка слов",
+        "en": "Word chain"
+      },
+      "descriptions": {
+        "ru": "Каждое слово — с последней буквы предыдущего",
+        "en": "Each word starts with the last letter of the one before"
+      }
+    },
+    {
+      "id": "chat-bingo",
+      "aspect": "1:1",
+      "source": "chat-bingo.jsx",
+      "title": "Бінго чату",
+      "description": "Позначайте, що трапляється в чаті, хто перший зібрав лінію",
+      "titles": {
+        "ru": "Бинго чата",
+        "en": "Chat bingo"
+      },
+      "descriptions": {
+        "ru": "Отмечайте, что случается в чате, кто первым соберёт линию",
+        "en": "Mark what happens in the chat, first to a line wins"
+      }
+    },
+    {
+      "id": "draughts",
+      "aspect": "1:1",
+      "source": "draughts.jsx",
+      "title": "Шашки",
+      "description": "Удари обовʼязкові, дамки літають",
+      "titles": {
+        "ru": "Шашки",
+        "en": "Draughts"
+      },
+      "descriptions": {
+        "ru": "Бить обязательно, дамки летают",
+        "en": "Captures are a must, kings fly"
+      }
+    },
+    {
+      "id": "sun-moon",
+      "aspect": "1:1",
+      "source": "sun-moon.jsx",
+      "title": "Сонце й місяць",
+      "description": "Затисніть чужі диски між своїми, і вони перевернуться",
+      "titles": {
+        "ru": "Солнце и луна",
+        "en": "Sun and moon"
+      },
+      "descriptions": {
+        "ru": "Зажмите чужие диски между своими, и они перевернутся",
+        "en": "Trap the other side between yours and they turn over"
+      }
+    },
+    {
+      "id": "five-dice",
+      "aspect": "1:1",
+      "source": "five-dice.jsx",
+      "title": "Пʼять кубиків",
+      "description": "Три кидки на хід, тринадцять клітинок, більша сума перемагає",
+      "titles": {
+        "ru": "Пять кубиков",
+        "en": "Five dice"
+      },
+      "descriptions": {
+        "ru": "Три броска за ход, тринадцать клеток, большая сумма побеждает",
+        "en": "Three rolls a turn, thirteen boxes, the higher total wins"
+      }
+    },
+    {
+      "id": "backgammon",
+      "aspect": "1:1",
+      "source": "backgammon.jsx",
+      "title": "Нарди",
+      "description": "Кубики, шашки, дім: хто першим виведе все",
+      "titles": {
+        "ru": "Нарды",
+        "en": "Backgammon"
+      },
+      "descriptions": {
+        "ru": "Кубики, шашки, дом: кто первым выведет всё",
+        "en": "Dice, checkers, home: first to bear off wins"
+      }
+    },
+    {
+      "id": "block-tower",
+      "aspect": "1:1",
+      "source": "block-tower.jsx",
+      "title": "Вежа",
+      "description": "Кладіть поверхи рівно: зайве відпадає",
+      "titles": {
+        "ru": "Башня",
+        "en": "Block tower"
+      },
+      "descriptions": {
+        "ru": "Кладите этажи ровно: лишнее отпадает",
+        "en": "Stack the floors straight: what overhangs falls off"
+      }
+    },
+    {
+      "id": "caterpillar",
+      "aspect": "1:1",
+      "source": "caterpillar.jsx",
+      "title": "Садова гусінь",
+      "description": "Зʼїдайте листя й не вкусіть себе",
+      "titles": {
+        "ru": "Садовая гусеница",
+        "en": "Garden caterpillar"
+      },
+      "descriptions": {
+        "ru": "Ешьте листья и не укусите себя",
+        "en": "Eat the leaves and do not bite yourself"
+      }
+    },
+    {
+      "id": "fishing",
+      "aspect": "1:1",
+      "source": "fishing.jsx",
+      "title": "Рибалка",
+      "description": "Пʼять закидів, чий улов важчий",
+      "titles": {
+        "ru": "Рыбалка",
+        "en": "Fishing"
+      },
+      "descriptions": {
+        "ru": "Пять забросов, чей улов тяжелее",
+        "en": "Five casts, whose catch weighs the most"
+      }
+    },
+    {
+      "id": "snowman",
+      "aspect": "1:1",
+      "source": "snowman.jsx",
+      "title": "Сніговик тане",
+      "description": "Один загадує слово, решта рятує сніговика літерами",
+      "titles": {
+        "ru": "Снеговик тает",
+        "en": "Melting snowman"
+      },
+      "descriptions": {
+        "ru": "Один загадывает слово, остальные спасают снеговика буквами",
+        "en": "One seals a word, the rest save the snowman letter by letter"
+      }
+    },
+    {
+      "id": "daily-word",
+      "aspect": "1:1",
+      "source": "daily-word.jsx",
+      "title": "Слово кімнати",
+      "description": "Щодня нове слово для всіх, сім спроб",
+      "titles": {
+        "ru": "Слово комнаты",
+        "en": "The room's word"
+      },
+      "descriptions": {
+        "ru": "Каждый день новое слово для всех, семь попыток",
+        "en": "A new word for everyone each day, seven tries"
+      }
+    },
+    {
+      "id": "quiz-night",
+      "aspect": "1:1",
+      "source": "quiz-night.jsx",
+      "title": "Вечір вікторини",
+      "description": "Асистент пише питання, кімната відповідає разом",
+      "titles": {
+        "ru": "Вечер викторины",
+        "en": "Quiz night"
+      },
+      "descriptions": {
+        "ru": "Ассистент пишет вопросы, комната отвечает вместе",
+        "en": "The assistant writes the questions, the room answers together"
+      },
+      "asks": {
+        "uk": "На яку тему вікторина? Питання я напишу сам.",
+        "ru": "На какую тему викторина? Вопросы я напишу сам.",
+        "en": "What should the quiz be about? I'll write the questions myself."
       }
     }
   ]

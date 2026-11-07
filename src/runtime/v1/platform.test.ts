@@ -9,7 +9,7 @@ what is tested is the arithmetic and that the context is left as it was.
 
 import { describe, expect, it } from "vitest";
 
-import { anchorShift, correctTextDrawing, type TextContext } from "./platform";
+import { anchorShift, correctTextDrawing, textScaleOf, type TextContext } from "./platform";
 
 class FakeContext implements TextContext {
   textAlign: CanvasTextAlign = "start";
@@ -79,5 +79,23 @@ describe("text drawn to a canvas", () => {
     expect(anchorShift(ctx, "abc")).toBe(30);
     ctx.textAlign = "end";
     expect(anchorShift(ctx, "abc")).toBe(0);
+  });
+});
+
+describe("the phone's text size", () => {
+  it("is 1 at the default, and the setting's share of it above and below", () => {
+    expect(textScaleOf(17, true)).toBe(1);
+    expect(textScaleOf(23, true)).toBe(1.35);
+    expect(textScaleOf(53, true)).toBe(3.12);
+    expect(textScaleOf(14, true)).toBe(0.82);
+  });
+
+  it("says nothing on a Mac, where the same style is 13 px and the ruler runs", () => {
+    expect(textScaleOf(13, false)).toBe(1);
+  });
+
+  it("is 1 when the style cannot be read", () => {
+    expect(textScaleOf(Number.NaN, true)).toBe(1);
+    expect(textScaleOf(0, true)).toBe(1);
   });
 });

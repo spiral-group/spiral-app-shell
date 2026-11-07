@@ -295,9 +295,9 @@ export class AppRuntime {
   }
 
   /**
-   * The host's reply is a JSON string in the Element Call envelope shape.
-   * A reply we cannot parse is reported as `unavailable` rather than passed
-   * through: the app must never see half-decoded host output.
+   * The host's reply is a JSON string in the retired call bridge's envelope
+   * shape. A reply we cannot parse is reported as `unavailable` rather than
+   * passed through: the app must never see half-decoded host output.
    */
   private decodeHostReply(id: string, rawReply: string): SpiralReply {
     try {

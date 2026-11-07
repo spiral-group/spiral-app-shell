@@ -23,6 +23,7 @@ const WORDS = {
   uk: {
     title: "Малювалка",
     open: "Відкрий, щоб малювати",
+    paints: ["Чорна", "Червона", "Жовта", "Зелена", "Синя", "Фіолетова"],
     strokes: (n) => `${n} ${slavic(n, "штрих", "штрихи", "штрихів")}`,
     line: (n) => `На полотні ${n} ${slavic(n, "штрих", "штрихи", "штрихів")}`,
     full: "Полотно заповнене — зітріть його",
@@ -33,6 +34,7 @@ const WORDS = {
   ru: {
     title: "Рисовалка",
     open: "Открой, чтобы рисовать",
+    paints: ["Чёрная", "Красная", "Жёлтая", "Зелёная", "Синяя", "Фиолетовая"],
     strokes: (n) => `${n} ${slavic(n, "штрих", "штриха", "штрихов")}`,
     line: (n) => `На холсте ${n} ${slavic(n, "штрих", "штриха", "штрихов")}`,
     full: "Холст заполнен — сотрите его",
@@ -43,6 +45,7 @@ const WORDS = {
   en: {
     title: "Doodle together",
     open: "Open to draw",
+    paints: ["Black", "Red", "Yellow", "Green", "Blue", "Purple"],
     strokes: (n) => `${n} ${n === 1 ? "stroke" : "strokes"}`,
     line: (n) => `${n} ${n === 1 ? "stroke" : "strokes"} on the canvas`,
     full: "The canvas is full — clear it",
@@ -193,7 +196,7 @@ export default function App() {
         </Square>
         <Grid cols={6}>
           {PAINT.map((c, i) => (
-            <Swatch key={c} color={c} picked={color === i} onPick={() => setColor(i)} />
+            <Swatch key={c} color={c} label={w.paints[i]} picked={color === i} onPick={() => setColor(i)} />
           ))}
         </Grid>
         <Row between>

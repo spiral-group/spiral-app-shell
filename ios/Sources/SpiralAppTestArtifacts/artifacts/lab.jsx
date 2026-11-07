@@ -23,9 +23,9 @@ const Chess = () => {
   const [sel, setSel] = useState(null);
   return /* @__PURE__ */ jsxs(Stack, { children: [
     /* @__PURE__ */ jsxs(Row, { between: true, children: [
-      /* @__PURE__ */ jsx(Text, { variant: "caption", children: "⚪ Андрій" }),
+      /* @__PURE__ */ jsx(Text, { variant: "caption", children: "⚪ Аліса" }),
       /* @__PURE__ */ jsx(Text, { variant: "body", children: "Хід білих" }),
-      /* @__PURE__ */ jsx(Text, { variant: "caption", children: "⚫ Emmm" })
+      /* @__PURE__ */ jsx(Text, { variant: "caption", children: "⚫ Світлана" })
     ] }),
     /* @__PURE__ */ jsx(Board, { cols: 8, children: Array.from({ length: 64 }, (_, i) => {
       const dark = (Math.floor(i / 8) + i) % 2 === 1;
@@ -67,7 +67,7 @@ const TicTacToe = () => {
       i
     )) }),
     /* @__PURE__ */ jsxs(Row, { between: true, children: [
-      /* @__PURE__ */ jsx(Text, { variant: "body", children: "Хід: Андрій" }),
+      /* @__PURE__ */ jsx(Text, { variant: "body", children: "Хід: Аліса" }),
       /* @__PURE__ */ jsx(Button, { onPress: () => setCells(Array(9).fill("")), variant: "secondary", children: "Заново" })
     ] })
   ] });
@@ -132,7 +132,7 @@ const Quiz = () => {
     ] }) }) }) })
   ] });
 };
-const PEOPLE = ["Андрій", "Emmm", "Оля", "Ігор", "Марта", "Сашко", "Ніна", "Юра", "Іра", "Тарас", "Леся", "Богдан"].map((name, i) => ({ id: String(i), name, steps: 12e3 - i * 700 }));
+const PEOPLE = ["Аліса", "Світлана", "Оля", "Ігор", "Марта", "Сашко", "Ніна", "Юра", "Іра", "Тарас", "Леся", "Василина"].map((name, i) => ({ id: String(i), name, steps: 12e3 - i * 700 }));
 const Leaderboard = () => /* @__PURE__ */ jsxs(Stack, { children: [
   /* @__PURE__ */ jsx(Text, { variant: "title", children: "🏃 Челендж кроків" }),
   /* @__PURE__ */ jsx(Fill, { scroll: true, children: /* @__PURE__ */ jsx(List, { items: PEOPLE, keyOf: (p) => p.id, separated: true, max: 3, children: (p, i) => /* @__PURE__ */ jsxs(Row, { between: true, children: [
@@ -173,7 +173,7 @@ const QuietCard = () => /* @__PURE__ */ jsxs(Stack, { children: [
   /* @__PURE__ */ jsxs(Card, { tone: "mint", fill: true, children: [
     /* @__PURE__ */ jsx(Text, { variant: "title", children: "Дякую, команда 🙏" }),
     /* @__PURE__ */ jsx(Text, { variant: "body", children: "Реліз вийшов вчасно. Кожен доклав руку, і це видно." }),
-    /* @__PURE__ */ jsx(Meta, { children: "Андрій · сьогодні" })
+    /* @__PURE__ */ jsx(Meta, { children: "Аліса · сьогодні" })
   ] }),
   /* @__PURE__ */ jsx(Button, { onPress: () => {
   }, children: "Приєднатися до подяки" })
@@ -196,7 +196,7 @@ const CounterPost = () => {
       /* @__PURE__ */ jsx(Button, { onPress: () => setN((x) => x - 1), variant: "secondary", children: "−1" }),
       /* @__PURE__ */ jsx(Button, { onPress: () => setN((x) => x + 1), children: "+1" })
     ] }),
-    /* @__PURE__ */ jsx(Meta, { children: "Останній: Андрій" })
+    /* @__PURE__ */ jsx(Meta, { children: "Останній: Аліса" })
   ] });
 };
 const FormPost = () => {

@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { Spiral, useSharedState, useRoomMembers, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
+import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Stack, Fill, Row, Grid, Text, Meta, Button, Choice, Only } from "@spiral/ui";
 
 const WIN = 3; // rounds to win the match
+
+const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 
 // The post's own words, in the language of whoever is looking at it. A move
 // is «in the envelope» until it is opened — the seal, in words a person uses.
 const WORDS = {
   uk: {
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
     title: "Камінь, ножиці, папір", move: { rock: "Камінь", scissors: "Ножиці", paper: "Папір" },
     round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`,
     pick: "Ваш хід — обирайте", theirs: (n) => `${n}: хід уже в конверті — обирайте`, sealed: (n) => `Ваш хід у конверті · ${n} ще обирає`,
@@ -17,6 +20,7 @@ const WORDS = {
     inEnvelope: (n) => `${n}: хід у конверті`, plays: (n) => `${n} у грі`, history: "Раунди", you: "ви", bestOf: `До ${WIN} перемог`,
   },
   ru: {
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
     title: "Камень, ножницы, бумага", move: { rock: "Камень", scissors: "Ножницы", paper: "Бумага" },
     round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`,
     pick: "Ваш ход — выбирайте", theirs: (n) => `${n}: ход уже в конверте — выбирайте`, sealed: (n) => `Ваш ход в конверте · ${n} ещё выбирает`,
@@ -26,6 +30,7 @@ const WORDS = {
     inEnvelope: (n) => `${n}: ход в конверте`, plays: (n) => `${n} в игре`, history: "Раунды", you: "вы", bestOf: `До ${WIN} побед`,
   },
   en: {
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
     title: "Rock, paper, scissors", move: { rock: "Rock", scissors: "Scissors", paper: "Paper" },
     round: (n, a, b) => `Round ${n} · ${a}:${b}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`,
     pick: "Your move — pick one", theirs: (n) => `${n}'s move is sealed — your pick`, sealed: (n) => `Your move is sealed · ${n} is picking`,
@@ -52,10 +57,81 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .rps-shake, .rps-reveal { animation: none; } }
 `;
 
+// Getting up, and calling someone to the free seat, so a game never stays with
+// its first two for ever. In the full view; the row is the game. A game under
+// way ends with the seat, so the first tap only asks.
+function SeatTools({ w, seats, members, free, live, onLeave }) {
+  const [sure, setSure] = useState(false);
+  const [called, setCalled] = useState([]);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  if (!seats.mine) return null;
+  const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
+  const myName = shortName(members?.find((m) => m.userId === me));
+  const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
+  const call = (m) => {
+    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    setCalled((ids) => [...ids, m.userId]);
+    sound("pick");
+    haptic("light");
+  };
+  const leave = () => {
+    if (live && !sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onLeave();
+    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return (
+    <Row style={{ flexWrap: "wrap" }}>
+      {free && others.slice(0, 3).map((m) => (
+        <Button key={m.userId} variant="secondary" disabled={called.includes(m.userId)} onPress={() => call(m)}>{w.call(shortName(m))}</Button>
+      ))}
+      <Button variant="secondary" onPress={leave}>{sure ? w.sure : w.giveUp}</Button>
+    </Row>
+  );
+}
+
+// A seat whose player has gone. Only a seated person can get up, so a seat
+// nobody comes back to would hold the post for good, however long the room
+// waited. A game in a chat is played over days, so the moment is a whole day
+// without a move, on the host's clock; then anyone else may free it. Moves
+// belong to their players, so the game ends with the seat: the first tap asks.
+function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
+  const [sure, setSure] = useState(false);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  const who = seat ? seats.who[seat] : undefined;
+  if (!who || who === me || now === undefined || now - at < IDLE_MS) return null;
+  const shortName = (id) => (members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0]).split(" ")[0];
+  const free = () => {
+    if (!sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
+}
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const members = useRoomMembers();
+  const now = useNow(60_000);
+  // When the game last moved: what `FreeSeat` counts from.
+  const stamp = { set: { path: "at", value: now ?? 0 } };
   const seats = useSeats(["A", "B"]);
   const sound = useSound();
   const haptic = useHaptic();
@@ -138,14 +214,28 @@ export default function App() {
     // Whoever moves first tells the other it is their move; whoever moves
     // second tells the first to open theirs.
     const told = theyMoved ? { turn: them } : seats.ping(other(side));
+    apply(stamp)?.catch?.(() => {});
     await sealedRound.seal(move, summary({ line: every((w) => w.inEnvelope(first(me))), ...told }));
   };
 
   // A new match from the next round; the other player is called to it.
   const reset = () => {
-    apply({ set: { path: "from", value: current } }, summary({ line: every((w) => w.fresh), ...(mySide ? seats.ping(other(mySide)) : {}) }));
+    apply({ batch: { ops: [{ set: { path: "from", value: current } }, stamp] } }, summary({ line: every((w) => w.fresh), ...(mySide ? seats.ping(other(mySide)) : {}) }));
     sound("pop");
   };
+
+  // Past the round being played: a move already sealed in it stays out of
+  // the next player's match.
+  const cleared = [{ set: { path: "from", value: current + 1 } }];
+  const clear = () => apply({ batch: { ops: [...cleared, stamp] } });
+  // The seat and the game in one action: moves are their players'.
+  const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
+  // Whom the round waits for: a seat that has not moved, or whose phone has not
+  // opened its move once both are in.
+  const holding = over ? undefined : ["A", "B"].find((s) => {
+    const user = seats.who[s];
+    return user && user !== me && (!sealedRound.sealed.includes(user) || (sealedRound.sealed.length === 2 && sealedRound.opened[user] === undefined));
+  });
 
   const title = over
     ? (seats.who[matchWinner] === me ? w.youWon(WIN, Math.min(score.A, score.B)) : w.won(first(seats.who[matchWinner]), WIN, Math.min(score.A, score.B)))
@@ -202,13 +292,13 @@ export default function App() {
     <Scene theme="party">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+        <Text variant="title" truncate>{title}</Text>
         <Fill>
           <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "space-around", gap: 8 }}>
             {["A", "B"].map((side) => (
               <div key={side} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0, flex: "1 1 0" }}>
                 {hand(side)}
-                <Text variant="caption" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
+                <Text variant="caption" truncate style={{ maxWidth: "100%" }}>
                   {seats.who[side] ? (seats.who[side] === me ? w.you : first(seats.who[side])) : "—"} · {score[side]}
                 </Text>
               </div>
@@ -240,6 +330,8 @@ export default function App() {
         <Only in="expanded">
           <Meta>{w.history}: {rounds.length ? rounds.map((r) => `${HAND[r.a]}${HAND[r.b]}`).join("  ") : "—"}</Meta>
           {last && <Meta>{w.last(last.k - from + 1, `${first(seats.who.A)} ${HAND[last.a]}`, `${first(seats.who.B)} ${HAND[last.b]}`, last.win ? first(seats.who[last.win]) : w.draw)}</Meta>}
+          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={rounds.length > 0 && !over} onLeave={clear} />
         </Only>
       </Stack>
     </Scene>

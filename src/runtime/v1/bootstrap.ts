@@ -9,8 +9,12 @@ it is not a security boundary — it is the app's launcher. It:
   1. hardens the realm against the one network path CSP does not cover
      (WebRTC), before any artifact code exists;
   2. waits for the shell's `spiral-init` and takes the MessagePort;
-  3. fetches `app.jsx` as TEXT and transpiles it in memory;
-  4. imports the result via a blob URL and mounts the default export.
+  3. reads the module from its document: compiled already (a catalogue
+     template, question 374) or source, which it compiles in memory with
+     `/runtime/v1/compile.js`, loaded only then — and for a module that
+     claims to be compiled and is not, from the same bytes (`load.ts`);
+  4. links it — every import checked against the runtime, compiled or not
+     — imports the result via a blob URL and mounts the default export.
 
 Nothing is written to disk or storage: the frame has an opaque origin, so
 there is no storage to write to. Every byte it can fetch comes from the
@@ -19,10 +23,19 @@ runtime.
 */
 
 import { hardenRealm } from "./harden";
-import { correctPlatform } from "./platform";
+import { correctPlatform, followTextSize } from "./platform";
 import { formatReport, measureLayout } from "./measure";
-import { initTranspiler, transpile } from "./transpile";
+import { LoadError, loadModule, type Compiler } from "./load";
 import type { SpiralInit } from "../../shell/protocol";
+
+/**
+ * Whether this build carries the layout ruler. Set by the build
+ * (`SPIRAL_RULER=1`): on for the play suite, off for what ships, where it
+ * ran two DOM passes after every paint for nobody to read (question 374).
+ * Off, the ruler is not in the file at all.
+ */
+declare const __SPIRAL_RULER__: boolean | undefined;
+const hasRuler = typeof __SPIRAL_RULER__ !== "undefined" && __SPIRAL_RULER__;
 
 const ROOT_ID = "root";
 
@@ -230,6 +243,7 @@ const main = async (): Promise<void> => {
   // Before any post code: a canvas drawn with the platform's quirks would be
   // wrong only on the phone, where nothing measures it (§ 5.57).
   correctPlatform();
+  followTextSize();
 
   const { init, port } = await awaitInit();
   port.start();
@@ -244,6 +258,9 @@ const main = async (): Promise<void> => {
     if (data?.kind !== "viewport.changed") return;
     const mode = data.mode === "expanded" ? "expanded" : "row";
     document.documentElement.dataset["spiralViewport"] = mode;
+    // A post can stay open across a change in Settings; opening it is a
+    // moment to look again.
+    followTextSize();
     window.dispatchEvent(new CustomEvent("spiral-viewport", { detail: mode }));
   });
 
@@ -264,7 +281,14 @@ const main = async (): Promise<void> => {
   // request, with no exception carved out for "the app's own code", and
   // keeping that line absolute is worth more than the convenience of a
   // fetch. See the note on `embeddedSource` in SpiralAppSchemeHandler.swift.
+  //
+  // `data-compiled` says the module is JS already (its manifest's entry is
+  // `app.js`). It only spares the compiler, and it is a claim: a post an
+  // older app published from the catalogue says `app.js` and carries JSX.
+  // `loadModule` compiles such a module from the same bytes and tries once
+  // more; whatever runs is linked first, compiled or not.
   let source: string;
+  let isCompiled: boolean;
   try {
     const block = document.getElementById("spiral-artifact-source");
     if (!block?.textContent) {
@@ -272,25 +296,24 @@ const main = async (): Promise<void> => {
       return;
     }
     source = JSON.parse(block.textContent) as string;
+    isCompiled = block.hasAttribute("data-compiled");
   } catch (error) {
     showFailure(`Could not read the app's source: ${String(error)}`, "load");
     return;
   }
 
-  let compiled: string;
-  try {
-    await initTranspiler();
-    compiled = transpile(source, "app.jsx");
-  } catch (error) {
-    showFailure(`This app could not be compiled: ${String(error)}`, "compile");
-    return;
-  }
-
   let module: { default?: unknown };
   try {
-    module = await importModule(compiled);
+    module = await loadModule(source, isCompiled, {
+      // Absolute, as for React below: the bundler would rewrite a relative
+      // specifier to a file name the scheme handler does not publish.
+      compiler: async () => (await import(/* @vite-ignore */ `${location.origin}/runtime/v1/compile.js`)) as Compiler,
+      importModule,
+    });
   } catch (error) {
-    showFailure(`This app failed to start: ${String(error)}`, "import");
+    const stage = error instanceof LoadError ? error.stage : "compile";
+    const message = error instanceof LoadError ? error.message : String(error);
+    showFailure(stage === "compile" ? `This app could not be compiled: ${message}` : `This app failed to start: ${message}`, stage);
     return;
   }
 
@@ -330,7 +353,7 @@ const main = async (): Promise<void> => {
     const ReportsWhenPainted = ({ children }: { children: unknown }) => {
       useEffect(() => {
         announcePainted();
-        scheduleMeasure();
+        if (hasRuler) scheduleMeasure();
       }, []);
       return children;
     };

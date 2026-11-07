@@ -67,12 +67,18 @@ export const openRuler = async ({ rebuild = false } = {}) => {
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   const browser = await webkit.launch({ headless: true });
-  const page = await browser.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(`${origin}/ruler.html`);
-  await page.waitForFunction(() => Boolean(window.__spiralRuler));
-  await page.evaluate(() => window.__spiralRuler.ready);
+  const openPage = async (options = {}) => {
+    const opened = await browser.newPage(options);
+    opened.on("pageerror", (e) => errors.push(String(e)));
+    await opened.goto(`${origin}/ruler.html`);
+    await opened.waitForFunction(() => Boolean(window.__spiralRuler));
+    await opened.evaluate(() => window.__spiralRuler.ready);
+    return opened;
+  };
+  const page = await openPage();
+  /** Its own page, at the density a still is kept at; measuring stays at 1×. */
+  let stillPage;
 
   return {
     /**
@@ -101,6 +107,11 @@ export const openRuler = async ({ rebuild = false } = {}) => {
       return out;
     },
     /**
+     * The phone's text size from here on, as `followTextSize` would write it
+     * — a factor, 1 by default. For measuring what a large setting does.
+     */
+    textScale: (scale) => page.evaluate((s) => document.documentElement.style.setProperty("--s-dt", String(s)), scale),
+    /**
      * A PNG of the post as the ruler mounted it, for an eye: the row by
      * default. The ruler reads rects; a screenshot is how a blind spot in
      * it gets found (§ 5.54, a name pushing «+1» out of a card it clipped).
@@ -117,6 +128,22 @@ export const openRuler = async ({ rebuild = false } = {}) => {
       await page.evaluate(([src, a, m, l, st]) => window.__spiralRuler.show(src, a, m, l, st ?? undefined), [source, aspect, mode, language, state ?? null]);
       await page.screenshot({ path, clip: { x: 0, y: 0, width: w, height: h } });
       await page.evaluate(() => window.__spiralRuler.unmount());
+      return path;
+    },
+    /**
+     * A catalogue card's still (question 376): the post as a card shows it
+     * at rest, in the card's square box whatever the post's aspect, light,
+     * with the ruler's sample room. JPEG: a post fills its box (every
+     * template's still was opaque as PNG, at four times the bytes), and a
+     * phone downloads the catalogue's worth. `side` is the box in points;
+     * `scale` gives the pixels.
+     */
+    still: async (source, path, { side = 322, scale = 1.5, language = "en" } = {}) => {
+      stillPage ??= await openPage({ deviceScaleFactor: scale, colorScheme: "light" });
+      await stillPage.setViewportSize({ width: side, height: side });
+      await stillPage.evaluate(([src, l]) => window.__spiralRuler.show(src, "1:1", "row", l), [source, language]);
+      await stillPage.screenshot({ path, clip: { x: 0, y: 0, width: side, height: side }, type: "jpeg", quality: 80 });
+      await stillPage.evaluate(() => window.__spiralRuler.unmount());
       return path;
     },
     /**

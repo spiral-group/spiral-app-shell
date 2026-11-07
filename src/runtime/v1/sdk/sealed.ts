@@ -94,6 +94,12 @@ export interface SpiralSealedOptions {
   readonly openWhen?: (sealed: readonly string[]) => boolean;
   /** What that automatic opening writes to the card, if anything. */
   readonly said?: () => SpiralSummary | undefined;
+  /**
+   * Each key replaces the one before it, for a post of endless rounds: sealing
+   * a new key forgets every older move on this phone. The corner holds 8 KB
+   * and refuses more, so without this such a post stops sealing for good.
+   */
+  readonly latestOnly?: boolean;
 }
 
 const subscribe = (listener: () => void): (() => void) => privateStore().subscribe(listener);
@@ -145,7 +151,7 @@ export const useSealed = <T extends SpiralValue>(key: string, options: SpiralSea
     // lost could never be opened.
     await privateStore().update((current) => ({
       ...current,
-      sealed: { ...(isObject(current["sealed"]) ? current["sealed"] : {}), [key]: { v: value, s } },
+      sealed: { ...(isObject(current["sealed"]) && !options.latestOnly ? current["sealed"] : {}), [key]: { v: value, s } },
     }));
     const hash = sha256(`${canonical(value)}|${s}`);
     const others = sealed.filter((user) => user !== me);

@@ -75,6 +75,34 @@ export const correctTextDrawing = (proto: object): void => {
   }
 };
 
+/** The size of the system's body style at the default text size on iOS. */
+const IOS_BODY_PX = 17;
+
+/**
+ * The phone's text size as a factor: the body style's size over its default.
+ *
+ * Only a touch device says anything: macOS answers 13 px for the same style
+ * and has no text size setting, and the ruler runs there.
+ */
+export const textScaleOf = (bodyPx: number, touch: boolean): number =>
+  touch && Number.isFinite(bodyPx) && bodyPx > 0 ? Math.round((bodyPx / IOS_BODY_PX) * 100) / 100 : 1;
+
+/**
+ * Dynamic Type, for the kit's text (368). `-apple-system-body` is the one
+ * thing in a document that follows the setting by itself, in a frame with no
+ * bridge, so no host has to pass it: its computed size is read off a probe
+ * and written to `--s-dt`, which `kit.css` caps and applies.
+ */
+export const followTextSize = (): void => {
+  const probe = document.createElement("span");
+  probe.style.font = "-apple-system-body";
+  probe.hidden = true;
+  document.documentElement.append(probe);
+  const scale = textScaleOf(parseFloat(getComputedStyle(probe).fontSize), navigator.maxTouchPoints > 0);
+  probe.remove();
+  document.documentElement.style.setProperty("--s-dt", String(scale));
+};
+
 let corrected = false;
 
 /** Install the corrections in this realm, once, before any post code runs. */

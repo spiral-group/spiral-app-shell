@@ -16,8 +16,9 @@ Our own code, not a fork.
 
 ```
 src/shell/           the TRUSTED document: bridge, pool, quotas, teardown
-src/runtime/v1/      what the SANDBOXED frame loads: harden, transpile, bootstrap,
-                     React entry, `platform` (viewport, language, haptics, sound),
+src/runtime/v1/      what the SANDBOXED frame loads: harden, link (the import
+                     allow-list), bootstrap, compile (JSX, loaded only for a
+                     post that arrives as source), React entry, `platform` (viewport, language, haptics, sound),
                      `measure` (the layout ruler), `mock` (a host for tests)
 src/runtime/v1/sdk/  `@spiral/sdk` — shared state, optimistic apply, summary,
                      hooks (useSeats, useLeaderboard, useChanged, useSealed …)
@@ -28,7 +29,7 @@ src/conformance/     the SDK conformance harness
 src/lab/, src/motion/  the device lab pages (layout, scenes)
 src/probe/, src/counter/  the Brief 0066 spike's hostile artifact and the
                      step 5.1 counter — never shipped
-catalog/             the 25 catalogue templates (`*.jsx`) + `index.json`
+catalog/             the 47 catalogue templates (`*.jsx`) + `index.json`
 scripts/             catalog-pack (→ ../matrix-agent-platform/deploy/config/catalog),
                      check-capabilities, ruler, tokens
 ios/                 SwiftPM package: `SpiralAppShell` carries dist/ without the
@@ -46,14 +47,15 @@ android/             reserved and empty; see android/README.md for why
 | `pnpm test` | `check-capabilities` (the SDK's exports held equal to the orchestrator's) + every vitest suite — transpile, SDK, fold, pipeline, the catalogue test |
 | `pnpm lint:types` | `tsc --noEmit` |
 | `pnpm verify:layout` | the WebKit layout ruler over the corpus (108 cases) |
-| `pnpm catalog:pack` | measure every template in three languages and pack the catalogue into the platform's `deploy/config/catalog` |
+| `pnpm verify:play` | build (with the ruler, `SPIRAL_RULER=1`), pack, and play every catalogue item through in a simulated room: each person a WebKit page with the real shell and frame, one table per item |
+| `pnpm catalog:pack` | measure every template in three languages, at the default and the largest text size, compile it, draw its card's still, and pack the catalogue into the platform's `deploy/config/catalog` |
 
 The published repository leaves out Spiral's generator harness (`eval/`:
 the layout corpus, the catalogue test and recorded model outputs) and the
 scripts that drive Spiral's closed backend prompts. `pnpm build` and
-`pnpm build:ios` need neither. `pnpm test`, `pnpm verify:layout` and
-`pnpm catalog:pack` read `eval/` or the closed backend, so they do not run
-from the published tree.
+`pnpm build:ios` need neither. `pnpm test`, `pnpm verify:layout`,
+`pnpm verify:play` and `pnpm catalog:pack` read `eval/` or the closed
+backend, so they do not run from the published tree.
 
 `ios/Sources/dist` (and the test artifacts beside it) is generated **and
 committed**, so an iOS build works from a fresh clone with no Node toolchain — the same arrangement
@@ -67,15 +69,21 @@ Never hand-edit it: run `pnpm build:ios` and commit the result. The root
 WKURLSchemeHandler  spiral-app://
   /shell/index.html        → real file (ours)
   /runtime/v1/*.js         → real files (ours, shipped in the release)
-  /a-<digest>/index.html   → SYNTHESISED by the host, with CSP + nonce
-  /a-<digest>/app.jsx      → artifact text, digest-verified before serving
+  /a-<digest>/index.html   → SYNTHESISED by the host, with CSP; the module,
+                             digest-verified, is embedded in it as JSON
+  /a-<digest>/app.jsx      → the module's text, digest-verified
   anything else            → refused
 
 shell (trusted)
   └── iframe sandbox="allow-scripts"   ← opaque origin, no same-origin
-        └── bootstrap: harden → take MessagePort → fetch app.jsx as TEXT
-              → sucrase → rewrite specifiers → import(blob:) → React mount
+        └── bootstrap: harden → take MessagePort → read the module
+              → (source only: import /runtime/v1/compile.js → sucrase)
+              → link: check and rewrite every import → import(blob:) → mount
 ```
+
+A catalogue template arrives compiled (`catalog:pack`); a
+post the agent wrote arrives as source. Either way the frame links it, and
+the allow-list holds for both.
 
 The app's only channel out is one `MessagePort` to the shell. It never sees
 `window.webkit`, credentials, storage or the network.
@@ -87,7 +95,7 @@ opaque origin whatever its URL is, which is what actually removes
 `localStorage`, cookies and any reach into the shell. Adding it to "fix" a
 storage error defeats the whole design.
 
-**Artifacts import bare specifiers, never bundled React.** `transpile.ts`
+**Artifacts import bare specifiers, never bundled React.** `link.ts`
 rewrites `react` to `/runtime/v1/react.js` at load time. That is why
 `vite.artifact.config.ts` marks React external — an artifact that carries its
 own copy breaks the one-React-per-runtime rule and skips the rewrite path.

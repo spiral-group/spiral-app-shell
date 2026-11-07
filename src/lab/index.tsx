@@ -58,9 +58,9 @@ const Chess = () => {
   return (
     <Stack>
       <Row between>
-        <Text variant="caption">⚪ Андрій</Text>
+        <Text variant="caption">⚪ Аліса</Text>
         <Text variant="body">Хід білих</Text>
-        <Text variant="caption">⚫ Emmm</Text>
+        <Text variant="caption">⚫ Світлана</Text>
       </Row>
       <Board cols={8}>
         {Array.from({ length: 64 }, (_, i) => {
@@ -108,7 +108,7 @@ const TicTacToe = () => {
         ))}
       </Board>
       <Row between>
-        <Text variant="body">Хід: Андрій</Text>
+        <Text variant="body">Хід: Аліса</Text>
         <Button onPress={() => setCells(Array(9).fill(""))} variant="secondary">Заново</Button>
       </Row>
     </Stack>
@@ -189,7 +189,7 @@ const Quiz = () => {
   );
 };
 
-const PEOPLE = ["Андрій", "Emmm", "Оля", "Ігор", "Марта", "Сашко", "Ніна", "Юра", "Іра", "Тарас", "Леся", "Богдан"].map((name, i) => ({ id: String(i), name, steps: 12000 - i * 700 }));
+const PEOPLE = ["Аліса", "Світлана", "Оля", "Ігор", "Марта", "Сашко", "Ніна", "Юра", "Іра", "Тарас", "Леся", "Василина"].map((name, i) => ({ id: String(i), name, steps: 12000 - i * 700 }));
 const Leaderboard = () => (
   <Stack>
     <Text variant="title">🏃 Челендж кроків</Text>
@@ -241,7 +241,7 @@ const QuietCard = () => (
     <Card tone="mint" fill>
       <Text variant="title">Дякую, команда 🙏</Text>
       <Text variant="body">Реліз вийшов вчасно. Кожен доклав руку, і це видно.</Text>
-      <Meta>Андрій · сьогодні</Meta>
+      <Meta>Аліса · сьогодні</Meta>
     </Card>
     <Button onPress={() => {}}>Приєднатися до подяки</Button>
   </Stack>
@@ -272,7 +272,7 @@ const CounterPost = () => {
         <Button onPress={() => setN((x) => x - 1)} variant="secondary">−1</Button>
         <Button onPress={() => setN((x) => x + 1)}>+1</Button>
       </Row>
-      <Meta>Останній: Андрій</Meta>
+      <Meta>Останній: Аліса</Meta>
     </Stack>
   );
 };

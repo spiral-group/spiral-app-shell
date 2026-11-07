@@ -191,7 +191,7 @@ describe("a text squeezed below its words", () => {
   });
 
   it("leaves an ellipsis alone — it clips on purpose", () => {
-    text("Олександра Коваленко-Петренко", 60, 200, "hidden");
+    text("Василина Прикладенко-Зразкова", 60, 200, "hidden");
     expect(codes("row")).not.toContain("squeezed");
   });
 

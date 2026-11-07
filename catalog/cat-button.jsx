@@ -150,7 +150,7 @@ export default function App() {
     <Scene theme="poster">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</Text>
+        <Text variant="title" truncate>{w.title}</Text>
         <Fill>
           <div className="cb" style={{ position: "relative", height: "100%" }}>
             <svg viewBox="0 0 200 150" preserveAspectRatio="xMidYMax meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
@@ -193,7 +193,7 @@ export default function App() {
                   <text x="172" y="30" textAnchor="middle" fontSize="11" fill={INK} style={{ fontFamily: "var(--s-font-display)" }}>{w.meow}</text>
                 </g>
               )}
-              <rect x="118" y="62" width="66" height="84" fill="transparent" onClick={press} />
+              <rect x="118" y="62" width="66" height="84" fill="transparent" role="button" aria-label={w.sign} onClick={press} />
             </svg>
           </div>
         </Fill>

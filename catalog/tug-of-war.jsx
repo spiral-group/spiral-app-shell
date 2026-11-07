@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button, accent } from "@spiral/ui";
+import { Scene, Stack, Fill, Row, Text, Meta, Button, Avatar, accent } from "@spiral/ui";
 
 const GOAL = 15; // pulls per player it takes to drag the ribbon over your line
 const REACH = 26; // how far the goal lines are from the middle, in % of the field
@@ -148,13 +148,9 @@ export default function App() {
       {roster[t].slice(0, 3).map((id, i) => (
         <div
           key={id}
-          style={{
-            width: 32, height: 32, borderRadius: 16, marginLeft: t === "L" && i ? -10 : 0, marginRight: t === "R" && i ? -10 : 0,
-            background: color[t], color: "#0f172a", boxShadow: "0 0 0 2px #14532d", display: "flex", alignItems: "center", justifyContent: "center",
-            fontWeight: 700, fontSize: 15, zIndex: 3 - i,
-          }}
+          style={{ borderRadius: 16, marginLeft: t === "L" && i ? -10 : 0, marginRight: t === "R" && i ? -10 : 0, boxShadow: `0 0 0 2px ${color[t]}`, zIndex: 3 - i }}
         >
-          {nameOf(id)[0]?.toUpperCase()}
+          <Avatar name={nameOf(id)} userId={id} src={members?.find((m) => m.userId === id)?.avatarUrl} size={32} />
         </div>
       ))}
     </div>
@@ -162,7 +158,7 @@ export default function App() {
   return (
     <Scene theme="field">
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+        <Text variant="title" truncate>{title}</Text>
         <Fill>
           <div className="tw-arena" onPointerDown={tap} style={{ position: "relative", height: "100%", overflow: "hidden", borderRadius: 12, touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
             <div style={{ position: "absolute", top: "10%", bottom: "10%", left: "50%", borderLeft: "2px solid rgb(255 255 255 / 0.45)" }} />
@@ -183,7 +179,7 @@ export default function App() {
           </div>
         </Fill>
         <Row between>
-          <Meta style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
+          <Meta truncate style={{ minWidth: 0 }}>
             <span style={{ color: color.L }}>●</span> {roster.L.map((id) => nameOf(id).split(" ")[0]).join(", ") || "—"}
             &nbsp;&nbsp;
             <span style={{ color: color.R }}>●</span> {roster.R.map((id) => nameOf(id).split(" ")[0]).join(", ") || "—"}

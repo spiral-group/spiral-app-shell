@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Text, Button, Avatar, Meta, Stack, Fill, Square, Row } from "@spiral/ui";
+import { Scene, Text, Button, Avatar, Meta, Stack, Square, Row } from "@spiral/ui";
 
 // One, few, many — Ukrainian and Russian count in three forms.
 const slavic = (n, one, few, many) => {
@@ -176,6 +176,14 @@ export default function App() {
     const t = setTimeout(landed, 3700);
     return () => clearTimeout(t);
   }, [spinning]);
+  // Past the side of the wheel a label is turned back, so that it never
+  // stands on its head where the wheel has stopped.
+  const upside = (i) => {
+    const at = ((((i + 0.5) * seg - 90 + angle) % 360) + 360) % 360;
+    return at > 90 && at < 270;
+  };
+  // The last slice meets the first: at 9 or 17 people they were one colour.
+  const paint = (i) => PAINT[n > 1 && i === n - 1 && i % PAINT.length === 0 ? 3 : i % PAINT.length];
   const slice = (i) => {
     const a0 = ((i * seg - 90) * Math.PI) / 180;
     const a1 = (((i + 1) * seg - 90) * Math.PI) / 180;
@@ -207,11 +215,11 @@ export default function App() {
                   ? <circle cx="50" cy="50" r="48" fill="#312e81" />
                   : people.map((m, i) => (
                     <g key={m.userId}>
-                      <path d={slice(i)} fill={PAINT[i % PAINT.length]} stroke="#1e1b4b" strokeWidth="0.6" />
+                      <path d={slice(i)} fill={paint(i)} stroke="#1e1b4b" strokeWidth="0.6" />
                       {n <= 12 && (
                         <text
                           x="50" y="50"
-                          transform={n === 1 ? "translate(0 22)" : `rotate(${(i + 0.5) * seg - 90} 50 50) translate(28 0)`}
+                          transform={n === 1 ? "translate(0 22)" : `rotate(${(i + 0.5) * seg - 90} 50 50) translate(28 0)${upside(i) ? " rotate(180 50 50)" : ""}`}
                           textAnchor="middle" dominantBaseline="central"
                           fontSize={n > 8 ? 5 : 6} fontWeight="800" fill="#ffffff"
                           stroke="#1e1b4b" strokeWidth="1.1" paintOrder="stroke"
@@ -228,19 +236,12 @@ export default function App() {
           </div>
         </Square>
 
-        <Row between>
-          <Button onPress={spin} disabled={people.length === 0 || spinning}>
-            {spins > 0 ? w.again : w.spin}
-          </Button>
-          {currentName && !spinning && (
-            <Row>
-              <Avatar name={currentName} userId={chosenId} src={avatarUrl} size={28} />
-              <Text variant="body" style={{ fontWeight: 700 }}>{short(currentName)}</Text>
-            </Row>
-          )}
-        </Row>
+        <Button onPress={spin} disabled={people.length === 0 || spinning}>
+          {spins > 0 ? w.again : w.spin}
+        </Button>
 
         <Meta>
+          {currentName && !spinning && <Avatar name={currentName} userId={chosenId} src={avatarUrl} size={20} />}
           {members ? (currentName && !spinning ? `${currentName} · ${w.picked}` : w.members(people.length)) : w.loading}
         </Meta>
       </Stack>

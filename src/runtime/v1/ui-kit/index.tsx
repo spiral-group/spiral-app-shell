@@ -9,8 +9,9 @@ buys is that the common shapes (a choice with its share of the vote, a check,
 a counter) come out consistent, accessible and finger-sized without the model
 having to rediscover any of that per app.
 
-Every colour is a Compound semantic token, applied through `kit.css`. Nothing
-is inlined as a hex, so a shade Element changes changes here too.
+The app's colours are semantic tokens, applied through `kit.css`, so a shade
+the tokens change changes here too. A scene's are its own picture (§ 5.76),
+also in `kit.css`: a component never carries a hex.
 
 Deliberately NOT here: anything that needs an icon set (a whole font to
 ship), anything that navigates, anything that opens a sheet. A post is a
@@ -111,12 +112,14 @@ export interface TextProps {
   readonly variant?: "title" | "body" | "caption";
   /** How its lines sit: `center` for a greeting, a caption under a picture. */
   readonly align?: SpiralAlign;
+  /** One line, cut with an ellipsis: a title or a name beside something that must stay. */
+  readonly truncate?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
 
-export const Text = ({ children, variant = "body", align, className, style }: TextProps): ReactNode => (
-  <p className={`s-text s-text--${variant}${alignClass(align)}${extra(className)}`} style={style}>
+export const Text = ({ children, variant = "body", align, truncate = false, className, style }: TextProps): ReactNode => (
+  <p className={`s-text s-text--${variant}${alignClass(align)}${truncate ? " s-truncate" : ""}${extra(className)}`} style={style}>
     {children}
   </p>
 );
@@ -230,11 +233,11 @@ export const Counter = ({
   label,
 }: CounterProps): ReactNode => (
   <span className="s-counter" role="group" aria-label={label}>
-    <button type="button" onClick={() => onChange(value - 1)} disabled={value <= min} aria-label="−">
+    <button type="button" onClick={() => onChange(value - 1)} disabled={value <= min} aria-label={label === undefined ? "−" : `${label} −`}>
       −
     </button>
     <span className="s-counter__value">{value}</span>
-    <button type="button" onClick={() => onChange(value + 1)} disabled={value >= max} aria-label="+">
+    <button type="button" onClick={() => onChange(value + 1)} disabled={value >= max} aria-label={label === undefined ? "+" : `${label} +`}>
       +
     </button>
   </span>
@@ -667,38 +670,24 @@ export interface AvatarProps {
    * rather than to a broken image.
    */
   readonly src?: string;
-  /**
-   * The member's Matrix id. It picks the placeholder's colour exactly as
-   * the messenger does for the same person, so a post's «A» is the same
-   * green «A» as the room list's (§ 5.64). Without it, the name picks.
-   */
+  /** The member's Matrix id. Posts pass it; the monogram is the same for everyone. */
   readonly userId?: string;
   readonly size?: number;
 }
 
 /**
- * Compound's `decorativeColor(for:)`: the sum of the id's code points, mod
- * six, one-based. The messenger and the post must agree on this or one
- * person is two colours.
+ * From this size the initial is large text and takes the monogram's lighter
+ * stops; below it only the darker ones reach 4.5:1 (decision 328).
  */
-export const decorativeIndex = (id: string): number => {
-  let sum = 0;
-  for (const ch of id) sum += ch.codePointAt(0) ?? 0;
-  return (sum % 6) + 1;
-};
+const MONOGRAM_LARGE_FROM = 52;
 
-export const Avatar = ({ name, src, userId, size = 28 }: AvatarProps): ReactNode => {
+export const Avatar = ({ name, src, size = 28 }: AvatarProps): ReactNode => {
   const usable = src !== undefined && /^(https|data):/.test(src);
-  const n = decorativeIndex(userId ?? name);
-  const style: CSSProperties = {
-    width: size,
-    height: size,
-    fontSize: Math.round(size * 0.5625),
-    ...(usable ? {} : { background: `var(--cpd-color-bg-decorative-${n})`, color: `var(--cpd-color-text-decorative-${n})` }),
-  };
+  const monogram = size >= MONOGRAM_LARGE_FROM ? "s-avatar--monogram-large" : "s-avatar--monogram";
+  const style: CSSProperties = { width: size, height: size, fontSize: Math.round(size * 0.5625) };
 
   return (
-    <span className="s-avatar" style={style} title={name}>
+    <span className={usable ? "s-avatar" : `s-avatar ${monogram}`} style={style} title={name}>
       {usable ? <img src={src} alt={name} /> : <span aria-hidden="true">{initial(name)}</span>}
     </span>
   );
@@ -746,6 +735,8 @@ export const Leaderboard = ({ entries, me, max = 3, expandedMax = 10, format = S
 export interface MetaProps {
   readonly children: ReactNode;
   readonly align?: SpiralAlign;
+  /** One line, cut with an ellipsis. Text only: an avatar leading it would sit inline. */
+  readonly truncate?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
@@ -796,8 +787,8 @@ export const Input = ({
  * text sits at the start whatever `textAlign` says — the alignment is
  * carried to the row as well, or «centre the text» moves nothing.
  */
-export const Meta = ({ children, align, className, style }: MetaProps): ReactNode => (
-  <div className={`s-meta${alignClass(align ?? alignOf(style))}${extra(className)}`} style={style}>
+export const Meta = ({ children, align, truncate = false, className, style }: MetaProps): ReactNode => (
+  <div className={`s-meta${alignClass(align ?? alignOf(style))}${truncate ? " s-truncate" : ""}${extra(className)}`} style={style}>
     {children}
   </div>
 );

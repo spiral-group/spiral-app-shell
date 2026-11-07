@@ -174,7 +174,7 @@ export default function App() {
                     <Row align="center" gap={6} style={{ flex: 1, minWidth: 0 }}>
                       <Avatar name={it.displayName} userId={it.userId} src={it.avatarUrl} size={24} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <Text variant="body" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: it.userId === latest ? 700 : undefined }}>{it.displayName}</Text>
+                        <Text variant="body" truncate style={{ fontWeight: it.userId === latest ? 700 : undefined }}>{it.displayName}</Text>
                       </div>
                     </Row>
                     {rollOf(it.userId)

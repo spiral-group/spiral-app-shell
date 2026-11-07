@@ -100,10 +100,11 @@ export default function App() {
                   <Row style={{ alignItems: "center", gap: 8 }}>
                     <Avatar name={p.displayName} userId={p.userId} src={p.avatarUrl} size={28} />
                     <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 4 }}>
-                      <Text variant="body" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: isLeader ? 700 : 400 }}>{p.displayName}</Text>
+                      <Text variant="body" truncate style={{ fontWeight: isLeader ? 700 : 400 }}>{p.displayName}</Text>
                       {isLeader && <span title={w.leader} style={{ fontSize: 15 }}>👑</span>}
                     </div>
                     <Counter
+                      label={p.displayName}
                       value={val}
                       min={0}
                       onChange={(next) => updateScore(p, next - val)}

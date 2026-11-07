@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Spiral, useSharedState, useRoomMembers, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
+import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Stack, Fill, Row, Text, Meta, Button, Board, Only } from "@spiral/ui";
 
 const N = 8;
 const FLEET = [3, 2, 2, 1, 1];
 const CELLS = FLEET.reduce((a, b) => a + b, 0);
 
+const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
+
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    ship: "корабель", water: "вода",
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
     title: "Морський бій", setup: "Розставте флот", shuffle: "Перемішати", ready: "До бою!", fleetReady: "Флот на позиціях",
     waitFleet: (n) => `${n} ще розставляє флот`, waitPlayer: "Чекаємо на суперника", yourShot: "Ваш постріл", theirShot: (n) => `Стріляє ${n}`,
     won: "Ви перемогли!", lost: (n) => `${n} перемагає`, wins: (n) => `${n} перемагає!`,
@@ -19,6 +23,8 @@ const WORDS = {
     newGame: "Нова гра", fresh: "Нова гра · розставляйте флот", onStation: (n) => `${n}: флот на позиціях`, watch: "Двоє грають, решта дивиться",
   },
   ru: {
+    ship: "корабль", water: "вода",
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
     title: "Морской бой", setup: "Расставьте флот", shuffle: "Перемешать", ready: "В бой!", fleetReady: "Флот на позициях",
     waitFleet: (n) => `${n} ещё расставляет флот`, waitPlayer: "Ждём соперника", yourShot: "Ваш выстрел", theirShot: (n) => `Стреляет ${n}`,
     won: "Вы победили!", lost: (n) => `${n} побеждает`, wins: (n) => `${n} побеждает!`,
@@ -29,6 +35,8 @@ const WORDS = {
     newGame: "Новая игра", fresh: "Новая игра · расставляйте флот", onStation: (n) => `${n}: флот на позициях`, watch: "Двое играют, остальные смотрят",
   },
   en: {
+    ship: "ship", water: "water",
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
     title: "Sea battle", setup: "Place your fleet", shuffle: "Shuffle", ready: "Battle!", fleetReady: "Fleet in position",
     waitFleet: (n) => `${n} is placing their fleet`, waitPlayer: "Waiting for an opponent", yourShot: "Your shot", theirShot: (n) => `${n} to fire`,
     won: "You won!", lost: (n) => `${n} wins`, wins: (n) => `${n} wins!`,
@@ -87,10 +95,81 @@ const answersFor = (ships, shots) => {
 };
 const isFleet = (v) => Array.isArray(v) && v.length === FLEET.length && v.every((s) => Array.isArray(s) && s.every((x) => Number.isInteger(x) && x >= 0 && x < N * N));
 
+// Getting up, and calling someone to the free seat, so a game never stays with
+// its first two for ever. In the full view; the row is the game. A game under
+// way ends with the seat, so the first tap only asks.
+function SeatTools({ w, seats, members, free, live, onLeave }) {
+  const [sure, setSure] = useState(false);
+  const [called, setCalled] = useState([]);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  if (!seats.mine) return null;
+  const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
+  const myName = shortName(members?.find((m) => m.userId === me));
+  const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
+  const call = (m) => {
+    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    setCalled((ids) => [...ids, m.userId]);
+    sound("pick");
+    haptic("light");
+  };
+  const leave = () => {
+    if (live && !sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onLeave();
+    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return (
+    <Row style={{ flexWrap: "wrap" }}>
+      {free && others.slice(0, 3).map((m) => (
+        <Button key={m.userId} variant="secondary" disabled={called.includes(m.userId)} onPress={() => call(m)}>{w.call(shortName(m))}</Button>
+      ))}
+      <Button variant="secondary" onPress={leave}>{sure ? w.sure : w.giveUp}</Button>
+    </Row>
+  );
+}
+
+// A seat whose player has gone. Only a seated person can get up, so a seat
+// nobody comes back to would hold the post for good, however long the room
+// waited. A game in a chat is played over days, so the moment is a whole day
+// without a move, on the host's clock; then anyone else may free it. Moves
+// belong to their players, so the game ends with the seat: the first tap asks.
+function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
+  const [sure, setSure] = useState(false);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  const who = seat ? seats.who[seat] : undefined;
+  if (!who || who === me || now === undefined || now - at < IDLE_MS) return null;
+  const shortName = (id) => (members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0]).split(" ")[0];
+  const free = () => {
+    if (!sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
+}
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const members = useRoomMembers();
+  const now = useNow(60_000);
+  // When the game last moved: what `FreeSeat` counts from.
+  const stamp = { set: { path: "at", value: now ?? 0 } };
   const seats = useSeats(["A", "B"]);
   const sound = useSound();
   const haptic = useHaptic();
@@ -152,7 +231,7 @@ export default function App() {
     const beaten = results.filter((r) => r !== "miss").length === CELLS;
     const line = every((w) => (beaten ? w.wins(first(them)) : w.shot(first(them), cellIn(w, latest.c), w.result[result])));
     const told = beaten ? { result: them } : result !== "miss" ? { turn: them } : {};
-    apply(ops.length === 1 ? ops[0] : { batch: { ops } }, summary({ line, ...told }))
+    apply({ batch: { ops: [...ops, stamp] } }, summary({ line, ...told }))
       .catch(() => { answering.current = ""; });
     sound(result === "miss" ? "tick" : "lose");
     if (result !== "miss") haptic("warning");
@@ -192,24 +271,45 @@ export default function App() {
       side = !seats.who.A ? "A" : "B";
       await seats.sit(side);
     }
+    apply(stamp)?.catch?.(() => {});
     await fleet.seal(draft, summary({ line: every((w) => w.onStation(first(me))), ...seats.ping(other(side)) }));
   };
 
   const fire = (c) => {
     if (!battle || winner || !mySide || turn !== mySide || !them) return;
     if (shotsBy(me).some((s) => s.c === c)) return;
-    apply({ listAppend: { path: "shots", item: { id: Math.random().toString(36).slice(2, 8), g: game, by: me, c } } },
+    apply({ batch: { ops: [{ listAppend: { path: "shots", item: { id: Math.random().toString(36).slice(2, 8), g: game, by: me, c } } }, stamp] } },
       summary({ line: every((w) => w.fired(first(me), cellIn(w, c))), turn: them }));
     setHold(null);
     sound("tap");
     haptic("light");
   };
 
+  const cleared = [{ set: { path: "game", value: game + 1 } }];
   const reset = () => {
-    apply({ incr: { path: "game", by: 1 } }, summary({ line: every((w) => w.fresh) }));
+    // By number, not `incr`: the first game is 1 with nothing stored, and
+    // adding 1 to nothing left the finished game on the board. Two people
+    // pressing at once land on the same game.
+    apply({ batch: { ops: [...cleared, stamp] } }, summary({ line: every((w) => w.fresh) }));
     setDraft(place());
     sound("pop");
   };
+
+  const clear = () => {
+    apply({ batch: { ops: [...cleared, stamp] } });
+    setDraft(place());
+  };
+  // The seat and the game in one action: moves are their players'.
+  const freeSeat = (seat, said) => {
+    apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
+    setDraft(place());
+  };
+  // Whom the battle waits for: a fleet not yet out, a phone that has not
+  // answered a shot, or whoever has the next shot.
+  const holding = winner ? undefined
+    : !battle ? ["A", "B"].find((s) => seats.who[s] && seats.who[s] !== me && !fleet.sealed.includes(seats.who[s]))
+    : pending ? other(sideOf(pending.by))
+    : turn;
 
   // Honest answers, checked once both fleets are open.
   const cheated = (defender, shooter) => {
@@ -303,6 +403,8 @@ export default function App() {
   const cell = (x, i, tap) => (
     <div
       key={i}
+      role="gridcell"
+      aria-label={`${cellIn(w, i)}: ${x.mark === "✕" ? w.result.hit : x.mark === "•" || x.mark === "·" ? w.result.miss : x.ship ? w.ship : w.water}`}
       onClick={tap ? () => fire(i) : undefined}
       style={{
         boxShadow: x.last ? "inset 0 0 0 2px #dc2626" : "inset 0 0 0 0.5px #93b4dd",
@@ -326,7 +428,7 @@ export default function App() {
   return (
     <Scene theme="paper">
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+        <Text variant="title" truncate>{title}</Text>
         <Fill>
           <Board cols={N}>{shown.map((x, i) => cell(x, i, myTurn && !showingMine && !x.mark))}</Board>
         </Fill>
@@ -343,11 +445,13 @@ export default function App() {
         ) : (
           <Row>
             {miniShown && mini(miniShown)}
-            <Meta style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{status}</Meta>
+            <Meta truncate style={{ minWidth: 0 }}>{status}</Meta>
           </Row>
         )}
         <Only in="expanded">
           <Meta>{seats.who.A ? first(seats.who.A) : "—"} {hitsA}/{CELLS} · {seats.who.B ? first(seats.who.B) : "—"} {hitsB}/{CELLS}</Meta>
+          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={battle && !winner} onLeave={clear} />
         </Only>
       </Stack>
     </Scene>

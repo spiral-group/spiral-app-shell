@@ -6,11 +6,12 @@ import { Scene, Text, Button, Row, Stack, Fill, Hero, Meta } from "@spiral/ui";
 // as plain strings in the owner's language: one language, as written, for
 // every reader. Until then they are the catalogue's example, New Year, and
 // an example speaks each viewer's language ({ uk, ru, en }, read through
-// `said`, § 5.81).
+// `said`, § 5.81). `at` is the owner's date, as "2027-03-14T18:00:00"; left
+// null the example counts to the next New Year, so it never runs out.
 const EVENT = {
   heading: { uk: "До Нового року", ru: "До Нового года", en: "Until New Year" },
   name: { uk: "Новий рік", ru: "Новый год", en: "New Year" },
-  at: "2027-01-01T00:00:00",
+  at: null,
   emoji: "🎆",
 };
 
@@ -54,7 +55,8 @@ export default function App() {
   const sound = useSound();
 
   const d = now ? new Date(now) : null;
-  const target = new Date(EVENT.at).getTime();
+  const at = EVENT.at ? new Date(EVENT.at) : d ? new Date(d.getFullYear() + 1, 0, 1) : null;
+  const target = at?.getTime() ?? 0;
   const left = d ? Math.max(0, target - now) : 0;
   // The day itself, from midnight on: the event has arrived.
   const celebrating = d && now >= target && now < target + 86400000;
@@ -71,6 +73,7 @@ export default function App() {
   const joined = !!mine?.in;
 
   const toggle = () => {
+    if (!at) return;
     const next = !joined;
     haptic(next ? "success" : "light");
     sound(next ? "pop" : "tap");
@@ -78,12 +81,12 @@ export default function App() {
     // One action. `countdownTo` rides with the line: the card counts down
     // by itself while the post is not running — a chat scrolled past, media
     // hidden, an app the pool took back (§ 5.79).
-    setMine("in", next, summary({ line: every((w, l) => w.line(said(EVENT.name, l), Math.max(0, n))), countdownTo: new Date(EVENT.at) }));
+    setMine("in", next, summary({ line: every((w, l) => w.line(said(EVENT.name, l), Math.max(0, n))), countdownTo: at }));
   };
 
   // A poster (§ 5.76): the heading in condensed capitals, the date under
   // it, three numbers read from across the room, and one black button.
-  const when = new Date(EVENT.at).toLocaleString(language(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const when = at ? at.toLocaleString(WORDS[language()] ? language() : "en", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "\u00a0";
   const unit = (n, label) => (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 }}>
       <Hero style={{ fontVariantNumeric: "tabular-nums", lineHeight: 0.95 }}>{n}</Hero>
@@ -122,7 +125,7 @@ export default function App() {
         )}
         {/* Two names and «+N» in the row: every name pushed the digits over
             the button from about a dozen (§ 5.80). */}
-        <Meta style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <Meta truncate>
           {waiting.length
             ? w.waiting(waiting.slice(0, 2).map((id) => nameOf(id).split(" ")[0]).join(", ") + (waiting.length > 2 ? ` +${waiting.length - 2}` : ""))
             : w.nobody}

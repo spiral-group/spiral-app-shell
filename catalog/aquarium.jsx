@@ -4,6 +4,7 @@ import { Scene, Stack, Fill, Row, Text, Meta, Button, Only } from "@spiral/ui";
 
 const HUNGRY_MS = 12 * 3600 * 1000; // unfed this long, the fish slow down and sink
 const FLAKES_MS = 12 * 1000; // how long food falls after someone feeds them
+const FEED_REST_MS = 3000; // a feed is one action, not one per tap
 
 // The post's own words, in the language of whoever is looking at it.
 const plural = (n, one, few, many) => {
@@ -120,7 +121,10 @@ export default function App() {
   // Food falls for everyone watching when someone feeds — once, keyed to
   // that feed, and not on opening a tank fed a minute ago.
   const [feeding, setFeeding] = useState(0);
-  useChanged(fedAt, (t) => setFeeding(t));
+  const lastFeed = useRef(-Infinity);
+  // A real feed, not the first fish: `fedAt` falls back to it, and adding a
+  // fish rained food and then refused the next feed.
+  useChanged(Number(state.fedAt) || 0, (t) => { setFeeding(t); lastFeed.current = performance.now(); });
   const falling = feeding > 0 && feeding === fedAt && now !== undefined && now - fedAt < FLAKES_MS;
 
   // The host's clock, not this phone's: a feed is «3 h ago» on every phone.
@@ -145,7 +149,11 @@ export default function App() {
     sound("tap");
     haptic("light");
   };
+  // Food already falling needs no more: every tap was an action that woke
+  // every phone in the room.
   const feed = once(async () => {
+    if (performance.now() - lastFeed.current < FEED_REST_MS) return;
+    lastFeed.current = performance.now();
     sound("pick");
     haptic("light");
     const at = await Spiral.time.now();
@@ -169,7 +177,7 @@ export default function App() {
     <Scene theme="night" bg={water}>
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hungry ? w.hungry : w.title}</Text>
+        <Text variant="title" truncate>{hungry ? w.hungry : w.title}</Text>
         <Fill>
           <div style={{ position: "relative", height: "100%", overflow: "hidden" }} aria-hidden="true">
             {[{ x: 6, h: 46, d: 5.5, c: "#15803d" }, { x: 12, h: 30, d: 4.2, c: "#16a34a" }, { x: 70, h: 38, d: 6.1, c: "#166534" }].map((wd, i) => (

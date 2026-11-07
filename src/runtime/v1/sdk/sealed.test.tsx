@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { installMockHost, mockWrites, resetMockState, setMockPrivate, setMockState } from "../mock";
-import type { SpiralSealed } from "./index";
+import type { SpiralSealed, SpiralSealedOptions } from "./index";
 import { useSealed } from "./index";
 import { canonical } from "./sealed";
 import { sha256 } from "./sha256";
@@ -23,16 +23,16 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 35
 const unmount = (root: Root) => act(async () => { root.unmount(); });
 
 const A = "@a:spiral.md", B = "@b:spiral.md";
-const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Andrii" }, { userId: B, displayName: "Bohdan" }] });
+const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Alice" }, { userId: B, displayName: "Василина" }] });
 afterAll(() => teardown());
 
-const mount = async (key: string, pair = true): Promise<{ current: () => SpiralSealed<string>; root: Root }> => {
+const mount = async (key: string, pair = true, more: SpiralSealedOptions = {}): Promise<{ current: () => SpiralSealed<string>; root: Root }> => {
   let latest: SpiralSealed<string> | undefined;
   const el = document.createElement("div");
   document.body.append(el);
   const root = createRoot(el);
   const Probe = (): null => {
-    latest = useSealed<string>(key, pair ? { openWhen: (sealed) => sealed.length === 2 } : {});
+    latest = useSealed<string>(key, { ...(pair ? { openWhen: (sealed: readonly string[]) => sealed.length === 2 } : {}), ...more });
     return null;
   };
   await act(async () => { root.render(createElement(Probe)); });
@@ -108,6 +108,31 @@ describe("useSealed", () => {
     expect(round.current().broken).toEqual([B]);
     expect(round.current().opened).toEqual({});
     await unmount(round.root);
+  });
+
+  it("keeps every move by default, and only the latest when told to", async () => {
+    const heldFor = async (key: string): Promise<string | undefined> => {
+      const round = await mount(key, false);
+      const mine = round.current().mine;
+      await unmount(round.root);
+      return mine;
+    };
+    setMockPrivate({ sealed: { r0: { v: "rock", s: "0a0a" } } });
+
+    const kept = await mount("r5", false);
+    await act(async () => { await kept.current().seal("paper"); });
+    await settle();
+    await unmount(kept.root);
+    expect(await heldFor("r0")).toBe("rock");
+
+    const latest = await mount("r6", false, { latestOnly: true });
+    await act(async () => { await latest.current().seal("scissors"); });
+    await settle();
+    expect(latest.current().mine).toBe("scissors");
+    await unmount(latest.root);
+    expect(await heldFor("r0")).toBeUndefined();
+    expect(await heldFor("r5")).toBeUndefined();
+    expect(await heldFor("r6")).toBe("scissors");
   });
 
   it("will not seal twice, and cannot open a move it does not hold", async () => {

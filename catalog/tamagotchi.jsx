@@ -146,7 +146,7 @@ export default function App() {
     <Scene theme="sky">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+        <Text variant="title" truncate>{title}</Text>
         <Fill>
           <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "100%", display: "block" }} aria-hidden="true">
             <defs>

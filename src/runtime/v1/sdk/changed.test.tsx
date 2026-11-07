@@ -17,7 +17,7 @@ import { Spiral, useChanged, useSharedState } from "./index";
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 
 const A = "@a:spiral.md";
-const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Andrii" }], state: { presses: 16 } });
+const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Alice" }], state: { presses: 16 } });
 afterAll(() => teardown());
 
 it("hears a press that lands while the post is open — this viewer's or anyone's — and not the state it opened with", async () => {

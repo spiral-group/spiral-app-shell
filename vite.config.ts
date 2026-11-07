@@ -8,7 +8,8 @@ WKWebView by one WKURLSchemeHandler under `spiral-app://`:
               untrusted app in a sandboxed iframe. Loaded once per pooled
               WKWebView and reused across apps.
   runtime/v1  what the SANDBOXED iframe loads: bootstrap, React, the SDK and
-              the UI Kit. Shipped in the client release, never in an artifact.
+              the UI Kit, and the JSX compiler for a post that arrives as
+              source. Shipped in the client release, never in an artifact.
               React is bundled into `runtime-v1-react` and externalised out of
               `runtime-v1-sdk`, so that the two files and every artifact share
               one React instance — see `externalReact` below.
@@ -77,10 +78,19 @@ const uiStylesheet = (): Plugin => ({
   },
 });
 
+/**
+ * The layout ruler in the frame's bootstrap: `SPIRAL_RULER=1` for the play
+ * suite, which reads its lines; never in what ships (question 374). The
+ * ruler itself stays for `catalog:pack`, the gates and the tests, which load
+ * it through `eval/`, not through this build.
+ */
+const withRuler = process.env["SPIRAL_RULER"] === "1";
+
 export default defineConfig({
   base: "./",
   publicDir: false,
   plugins: [uiStylesheet()],
+  define: { __SPIRAL_RULER__: JSON.stringify(withRuler) },
   test: {
     // The layout run needs an engine that lays out, so it has its own
     // config and its own browser. Left in here it would be collected by
@@ -93,10 +103,16 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    // The shell is served from the app bundle, not over a network; readable
-    // output is worth more than bytes while the spike is running.
-    minify: false,
-    sourcemap: true,
+    // Every frame parses this runtime afresh, so its size is paid per post,
+    // not per download (question 374). The spike's readable output has had
+    // its day; minified is the same code.
+    minify: true,
+    // No source maps (Brief 0083 L1b). The output above already reads on its
+    // own; the scheme handler serves exact paths, so a `.map` never reached
+    // the app, not even Web Inspector in a debug build; and nothing here
+    // reads one. They were 2.4 MB of the app bundle, every source comment
+    // included.
+    sourcemap: false,
     rollupOptions: {
       external: externalReact,
       // `runtime-v1-react` exists ONLY to be imported by a compiled
@@ -111,6 +127,8 @@ export default defineConfig({
         // Only an ARTIFACT's document is synthesised by the scheme handler.
         shell: resolve(__dirname, "shell.html"),
         "runtime-v1-bootstrap": resolve(__dirname, "src/runtime/v1/bootstrap.ts"),
+        // Loaded by the bootstrap only for a post that arrives as source.
+        "runtime-v1-compile": resolve(__dirname, "src/runtime/v1/compile.ts"),
         "runtime-v1-react": resolve(__dirname, "src/runtime/v1/react-entry.ts"),
         "runtime-v1-sdk": resolve(__dirname, "src/runtime/v1/sdk/index.ts"),
         "runtime-v1-ui": resolve(__dirname, "src/runtime/v1/ui-kit/index.tsx"),

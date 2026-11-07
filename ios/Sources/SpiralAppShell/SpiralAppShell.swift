@@ -24,7 +24,7 @@ public enum SpiralAppShell {
     /// Version of the shell + runtime pair. Bumped when `dist` is rebuilt;
     /// an artifact's `runtime` field is matched against ``runtimeVersion``,
     /// not against this.
-    public static let version = "1.0.2"
+    public static let version = "1.0.3"
 
     /// Runtime contract an artifact declares in its manifest. A post asking
     /// for a version this build does not carry renders as a native "update
@@ -42,9 +42,15 @@ public enum SpiralAppShell {
     }
 
     /// Bootstrap that runs inside the sandboxed frame: hardens the realm,
-    /// takes the `MessagePort`, transpiles the artifact and mounts it.
+    /// takes the `MessagePort`, checks the artifact's imports and mounts it.
     public static var runtimeBootstrapURL: URL? {
         bundle.url(forResource: "runtime-v1-bootstrap", withExtension: "js", subdirectory: "dist")
+    }
+
+    /// The JSX compiler. The bootstrap imports it only for an artifact that
+    /// arrives as source; a compiled one (`entry` `app.js`) never loads it.
+    public static var runtimeCompileURL: URL? {
+        bundle.url(forResource: "runtime-v1-compile", withExtension: "js", subdirectory: "dist")
     }
 
     /// React and the JSX runtime, shared by every artifact on runtime v1.
@@ -98,6 +104,8 @@ public enum SpiralAppShell {
             return shellScriptURL
         case "/runtime/v1/bootstrap.js":
             return runtimeBootstrapURL
+        case "/runtime/v1/compile.js":
+            return runtimeCompileURL
         case "/runtime/v1/react.js":
             return runtimeReactURL
         case "/runtime/v1/sdk.js":

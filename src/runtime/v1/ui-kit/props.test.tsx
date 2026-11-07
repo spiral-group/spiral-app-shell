@@ -11,12 +11,16 @@ a card's text centred, the model wrote `textAlign: "center"` three times out
 of three, and nothing moved. These pin the props the corpus actually uses.
 */
 
+import { readFileSync } from "node:fs";
 import { type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { Avatar, decorativeIndex, List, Meta, Row, Stack, Text } from "./index";
+import { Avatar, List, Meta, Row, Stack, Text } from "./index";
+
+const tokens = readFileSync("src/runtime/v1/ui-kit/tokens.generated.css", "utf8");
+const kit = readFileSync("src/runtime/v1/ui-kit/kit.css", "utf8");
 
 let host: HTMLDivElement;
 
@@ -106,26 +110,41 @@ describe("the kit's own words (§ 5.60)", () => {
 });
 
 describe("Avatar (§ 5.64)", () => {
-  it("colours the placeholder as the messenger colours the same person", async () => {
-    // Compound: sum of code points mod 6. "@emmm:spiral.md" sums to 1456 → 1456 % 6 = 4 → decorative-5.
-    // The Swift side pins the same number (SpiralAppPostSessionTests).
-    expect(decorativeIndex("@emmm:spiral.md")).toBe(5);
-    const el = await render(<Avatar name="emmm" userId="@emmm:spiral.md" />);
-    expect(el.style.background).toContain("--cpd-color-bg-decorative-5");
-    expect(el.style.color).toContain("--cpd-color-text-decorative-5");
-    expect(el.textContent).toBe("E");
+  it("draws the monogram for someone without a photo, the same for everyone", async () => {
+    for (const userId of ["@emmm:spiral.md", "@a:h"]) {
+      const el = await render(<Avatar name="emmm" userId={userId} />);
+      expect(el.className).toBe("s-avatar s-avatar--monogram");
+      expect(el.getAttribute("style")).not.toContain("decorative");
+      expect(el.textContent).toBe("E");
+    }
   });
 
-  it("shows the picture when it is a data: URL, and no colour then", async () => {
+  it("takes the lighter stops from 52 pt, where the initial is large text", async () => {
+    expect((await render(<Avatar name="A" size={51} />)).className).toBe("s-avatar s-avatar--monogram");
+    expect((await render(<Avatar name="A" size={52} />)).className).toBe("s-avatar s-avatar--monogram-large");
+  });
+
+  it("has the stops of decision 328 in both themes, and a white initial", () => {
+    const [light, dark] = tokens.split("@media (prefers-color-scheme: dark)");
+    for (const [name, value] of [["top", "#7E97B5"], ["bottom", "#7580BA"], ["small-top", "#607895"], ["small-bottom", "#6973AD"]]) {
+      expect(light).toContain(`--spiral-monogram-${name}: ${value};`);
+    }
+    for (const [name, value] of [["top", "#575368"], ["bottom", "#312649"], ["small-top", "#575368"], ["small-bottom", "#312649"]]) {
+      expect(dark).toContain(`--spiral-monogram-${name}: ${value};`);
+    }
+    expect(kit).toMatch(/\.s-avatar--monogram-large \{\n\s+color: #fff;/);
+  });
+
+  it("shows the picture when it is a data: URL, and no monogram then", async () => {
     const el = await render(<Avatar name="A" userId="@a:h" src="data:image/jpeg;base64,/9j/" />);
     expect(el.querySelector("img")?.getAttribute("src")).toMatch(/^data:/);
-    expect(el.style.background).toBe("");
+    expect(el.className).toBe("s-avatar");
   });
 
-  it("falls back to the initial for an mxc: URI, coloured by the name without an id", async () => {
-    const el = await render(<Avatar name="Olena" src="mxc://spiral.md/abc" />);
+  it("falls back to the monogram for an mxc: URI", async () => {
+    const el = await render(<Avatar name="Vasylyna" src="mxc://spiral.md/abc" />);
     expect(el.querySelector("img")).toBeNull();
-    expect(el.textContent).toBe("O");
-    expect(el.style.background).toContain(`decorative-${decorativeIndex("Olena")}`);
+    expect(el.textContent).toBe("V");
+    expect(el.className).toBe("s-avatar s-avatar--monogram");
   });
 });

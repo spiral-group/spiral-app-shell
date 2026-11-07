@@ -254,8 +254,8 @@ describe("paths", () => {
 describe("paths through a key that contains a dot", () => {
   // Every Matrix user ID does, and a per-user slot is the first thing a poll
   // or a checklist needs. This is the case the design's own example got
-  // wrong: "votes.@bohdan:spiral.md" splits into three components.
-  const user = "@bohdan:spiral.md";
+  // wrong: "votes.@alice:example.org" splits into three components.
+  const user = "@alice:example.org";
 
   it("reaches the slot an array names", () => {
     const state = applyOperation({}, { set: { path: ["votes", user], value: "carpathians" } });
@@ -266,7 +266,7 @@ describe("paths through a key that contains a dot", () => {
     // Kept as a test rather than a comment: this is why the array form exists,
     // and someone will otherwise "simplify" it back.
     const state = applyOperation({}, { set: { path: `votes.${user}`, value: "carpathians" } });
-    expect(state).toEqual({ votes: { "@bohdan:spiral": { md: "carpathians" } } });
+    expect(state).toEqual({ votes: { "@alice:example": { org: "carpathians" } } });
   });
 
   it("refuses an array with an empty component instead of shortening it", () => {

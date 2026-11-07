@@ -3,8 +3,9 @@ import { Spiral, useSharedState, useOwnState, useRoomMembers, useChanged, useSou
 import { Scene, Text, Button, Stack, Fill, Meta, Row, Avatar, Only } from "@spiral/ui";
 
 const CSS = `
-@keyframes olya-burst { 0% { transform: scale(0.4); opacity: 0 } 40% { transform: scale(1.25); opacity: 1 } 100% { transform: scale(1) translateY(-18px); opacity: 0 } }
-.olya-burst { animation: olya-burst 900ms ease-out forwards; }
+@keyframes card-burst { 0% { transform: scale(0.4); opacity: 0 } 40% { transform: scale(1.25); opacity: 1 } 100% { transform: scale(1) translateY(-18px); opacity: 0 } }
+.card-burst { animation: card-burst 900ms ease-out forwards; }
+@media (prefers-reduced-motion: reduce) { .card-burst { display: none; } }
 `;
 
 // THE OWNER'S WORDS. The agent writes them from the owner's answer — to
@@ -94,7 +95,7 @@ export default function App() {
             <div style={{ position: "relative", fontSize: "clamp(40px, 17cqmin, 76px)", lineHeight: 1 }}>
               <span className="s-float" style={{ display: "inline-block" }}>{CARD.emoji}</span>
               {burst > 0 && (
-                <span key={burst} className="olya-burst" style={{ position: "absolute", left: "72%", top: -8, fontSize: "0.5em" }}>🎉</span>
+                <span key={burst} className="card-burst" style={{ position: "absolute", left: "72%", top: -8, fontSize: "0.5em" }}>🎉</span>
               )}
             </div>
             <Text variant="title" style={{ fontSize: "clamp(21px, 9cqmin, 38px)", lineHeight: 1.1 }}>{said(CARD.headline)}</Text>

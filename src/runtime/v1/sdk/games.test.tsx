@@ -17,7 +17,7 @@ import { useLeaderboard, useSeats, type SpiralLeaderboard, type SpiralSeats } fr
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 
 const A = "@a:spiral.md", B = "@b:spiral.md", C = "@c:spiral.md";
-const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Andrii" }, { userId: B, displayName: "Bohdan" }] });
+const teardown = installMockHost({ userId: A, members: [{ userId: A, displayName: "Alice" }, { userId: B, displayName: "Василина" }] });
 afterAll(() => teardown());
 
 /** Mount a hook, hand back its latest value. */
@@ -50,7 +50,7 @@ describe("useSeats", () => {
     await settle();
     const seats = await mount(() => useSeats(["X", "O"]));
     expect(seats.current().ping("O")).toEqual({ turn: B });
-    expect(seats.current().name("O")).toBe("Bohdan");
+    expect(seats.current().name("O")).toBe("Василина");
     expect(seats.current().full).toBe(true);
     seats.root.unmount();
   });
@@ -78,7 +78,7 @@ describe("useLeaderboard", () => {
     await settle();
     const write = mockWrites().at(-1);
     expect(write?.summary).toMatchObject({ notify_users: [B], notify_kind: "record" });
-    expect((write?.summary as { line: Record<string, string> }).line["uk"]).toBe("Andrii — новий рекорд: 12");
+    expect((write?.summary as { line: Record<string, string> }).line["uk"]).toBe("Alice — новий рекорд: 12");
     expect(board.current().leader).toMatchObject({ userId: A, best: 12, plays: 1 });
     expect(board.current().entries.map((e) => e.userId)).toEqual([A, B]);
     board.root.unmount();
@@ -114,8 +114,8 @@ describe("useLeaderboard", () => {
     await act(async () => { await board.current().submit(243); });
     await settle();
     const line = (mockWrites().at(-1)?.summary as { line: Record<string, string> }).line;
-    expect(line["uk"]).toBe("Andrii: 243 мс — особистий рекорд");
-    expect(line["en"]).toBe("Andrii: 243 ms — personal best");
+    expect(line["uk"]).toBe("Alice: 243 мс — особистий рекорд");
+    expect(line["en"]).toBe("Alice: 243 ms — personal best");
     board.root.unmount();
   });
 });

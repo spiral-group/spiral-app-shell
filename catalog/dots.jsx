@@ -1,14 +1,17 @@
 import { useMemo, useState } from "react";
-import { Spiral, useSharedState, useRoomMembers, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
+import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Square, Meta, Only, accent } from "@spiral/ui";
 
 const N = 3; // boxes per side: a 4 × 4 field of dots, a game of 24 lines
 
+const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
+
 // The post's own words, in the language of whoever is looking at it. The
-// lines on the card are in the present tense — «Олена закриває квадрат» —
+// lines on the card are in the present tense — «Василина закриває квадрат» —
 // which has no gender to get wrong.
 const WORDS = {
   uk: {
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
     title: "Крапки й квадрати", yours: "Ваш хід", yoursAgain: "Квадрат! Ваш хід знову",
     turn: (n) => `Хід · ${n}`, again: (n) => `${n} ходить ще раз`, open: "Хід · місце вільне",
     won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`, draw: "Нічия",
@@ -16,6 +19,7 @@ const WORDS = {
     newGame: "Нова гра", fresh: "Нова гра", take: "Проведіть лінію — і ви в грі", rule: "Хто закриє квадрат, ходить ще раз",
   },
   ru: {
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
     title: "Точки и квадраты", yours: "Ваш ход", yoursAgain: "Квадрат! Снова ваш ход",
     turn: (n) => `Ход · ${n}`, again: (n) => `${n} ходит ещё раз`, open: "Ход · место свободно",
     won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`, draw: "Ничья",
@@ -23,6 +27,7 @@ const WORDS = {
     newGame: "Новая игра", fresh: "Новая игра", take: "Проведите линию — и вы в игре", rule: "Кто закроет квадрат, ходит ещё раз",
   },
   en: {
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
     title: "Dots and boxes", yours: "Your move", yoursAgain: "Box! Your move again",
     turn: (n) => `${n} to move`, again: (n) => `${n} goes again`, open: "Next move · seat open",
     won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`, draw: "Draw",
@@ -70,10 +75,85 @@ const replay = (moves, who) => {
   return { drawn, by, owner, turn, last, fresh };
 };
 
+// A box's letter, in the picture. By code point: `name[0]` is half a glyph
+// when a name starts with an emoji.
+const firstLetter = (name) => [...String(name).replace(/^@/, "").trim()][0]?.toUpperCase() ?? "?";
+
+// Getting up, and calling someone to the free seat, so a game never stays with
+// its first two for ever. In the full view; the row is the game. A game under
+// way ends with the seat, so the first tap only asks.
+function SeatTools({ w, seats, members, free, live, onLeave }) {
+  const [sure, setSure] = useState(false);
+  const [called, setCalled] = useState([]);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  if (!seats.mine) return null;
+  const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
+  const myName = shortName(members?.find((m) => m.userId === me));
+  const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
+  const call = (m) => {
+    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    setCalled((ids) => [...ids, m.userId]);
+    sound("pick");
+    haptic("light");
+  };
+  const leave = () => {
+    if (live && !sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onLeave();
+    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return (
+    <Row style={{ flexWrap: "wrap" }}>
+      {free && others.slice(0, 3).map((m) => (
+        <Button key={m.userId} variant="secondary" disabled={called.includes(m.userId)} onPress={() => call(m)}>{w.call(shortName(m))}</Button>
+      ))}
+      <Button variant="secondary" onPress={leave}>{sure ? w.sure : w.giveUp}</Button>
+    </Row>
+  );
+}
+
+// A seat whose player has gone. Only a seated person can get up, so a seat
+// nobody comes back to would hold the post for good, however long the room
+// waited. A game in a chat is played over days, so the moment is a whole day
+// without a move, on the host's clock; then anyone else may free it. Moves
+// belong to their players, so the game ends with the seat: the first tap asks.
+function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
+  const [sure, setSure] = useState(false);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  const who = seat ? seats.who[seat] : undefined;
+  if (!who || who === me || now === undefined || now - at < IDLE_MS) return null;
+  const shortName = (id) => (members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0]).split(" ")[0];
+  const free = () => {
+    if (!sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
+}
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const members = useRoomMembers();
+  const now = useNow(60_000);
+  // When the game last moved: what `FreeSeat` counts from.
+  const stamp = { set: { path: "at", value: now ?? 0 } };
   const seats = useSeats(["A", "B"]);
   const sound = useSound();
   const haptic = useHaptic();
@@ -143,15 +223,20 @@ export default function App() {
     // other player how it ended — never «your move» on a finished game.
     const told = ended ? { result: seats.who[other] !== me ? seats.who[other] : undefined } : won ? {} : seats.ping(other);
     ops.push({ listAppend: { path: "moves", item: { id: Math.random().toString(36).slice(2, 8), l: id, by: me } } });
-    apply(ops.length === 1 ? ops[0] : { batch: { ops } }, summary({ line, ...told }));
+    apply({ batch: { ops: [stamp, ...ops] } }, summary({ line, ...told }));
     sound(won ? "pop" : "tap");
     haptic(won ? "success" : "light");
   };
 
+  const cleared = [{ set: { path: "moves", value: [] } }];
   const reset = () => {
-    apply({ set: { path: "moves", value: [] } }, summary({ line: every((w) => w.fresh), ...seats.ping("A") }));
+    apply({ batch: { ops: [...cleared, stamp] } }, summary({ line: every((w) => w.fresh), ...seats.ping("A") }));
     sound("pop");
   };
+
+  const clear = () => apply({ batch: { ops: [...cleared, stamp] } });
+  // The seat and the game in one action: moves are their players'.
+  const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
   // A notebook page (§ 5.76): dots in ink, the lines gone over in pen, the
   // last one in its player's colour so a returning player sees the reply; a
@@ -180,7 +265,7 @@ export default function App() {
   return (
     <Scene theme="paper">
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+        <Text variant="title" truncate>{title}</Text>
         <Square>
           <svg viewBox="0 0 100 100" style={{ width: "100%", height: "100%", display: "block" }}>
             {Object.entries(owner).map(([box, side]) => {
@@ -192,7 +277,7 @@ export default function App() {
                     x={at(c) + cell / 2} y={at(r) + cell / 2} textAnchor="middle" dominantBaseline="central" fontSize={cell * 0.46}
                     style={{ fill: color[side], fontFamily: "\"Marker Felt\", Noteworthy, sans-serif" }}
                   >
-                    {(seats.name(side) ?? side)[0].toUpperCase()}
+                    {firstLetter(seats.name(side) ?? side)}
                   </text>
                 </g>
               );
@@ -225,6 +310,8 @@ export default function App() {
         </Row>
         <Only in="expanded">
           <Meta>{w.rule}</Meta>
+          <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={moves.length > 0 && !over} onLeave={clear} />
         </Only>
       </Stack>
     </Scene>

@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { Spiral, useSharedState, useRoomMembers, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
+import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Fill, Board, Only, Meta } from "@spiral/ui";
 
 const START = "rnbqkbnrpppppppp" + ".".repeat(32) + "PPPPPPPPRNBQKBNR";
@@ -101,11 +101,15 @@ function replay(moves, who) {
   return { pos, log, last, draw };
 }
 
+const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
+
 // The post's own words, in the language of whoever is looking at it. What
 // one player's phone writes to the card (`summary.line`) is in that phone's
 // language, and everyone sees it so (§ 7 #30).
 const WORDS = {
   uk: {
+    piece: { k: "король", q: "ферзь", r: "тура", b: "слон", n: "кінь", p: "пішак" },
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
     white: "Білі", black: "Чорні", resigned: (c) => `${c === "w" ? "Білі" : "Чорні"} здалися`,
     mate: (c) => `Мат · перемогли ${c === "w" ? "чорні" : "білі"}`, stalemate: "Пат · нічия",
     drawn: { repetition: "Нічия · позиція втретє", fifty: "Нічия · 50 ходів без взяття", material: "Нічия · нема чим матувати" },
@@ -115,6 +119,8 @@ const WORDS = {
     moves: (n) => `Ходів: ${n}`, newGame: "Нова партія", resign: "Здатися", fresh: "Нова партія · хід білих",
   },
   ru: {
+    piece: { k: "король", q: "ферзь", r: "ладья", b: "слон", n: "конь", p: "пешка" },
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
     white: "Белые", black: "Чёрные", resigned: (c) => `${c === "w" ? "Белые" : "Чёрные"} сдались`,
     mate: (c) => `Мат · победили ${c === "w" ? "чёрные" : "белые"}`, stalemate: "Пат · ничья",
     drawn: { repetition: "Ничья · позиция в третий раз", fifty: "Ничья · 50 ходов без взятия", material: "Ничья · нечем ставить мат" },
@@ -124,6 +130,8 @@ const WORDS = {
     moves: (n) => `Ходов: ${n}`, newGame: "Новая партия", resign: "Сдаться", fresh: "Новая партия · ход белых",
   },
   en: {
+    piece: { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" },
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
     white: "White", black: "Black", resigned: (c) => `${c === "w" ? "White" : "Black"} resigned`,
     mate: (c) => `Checkmate · ${c === "w" ? "Black" : "White"} wins`, stalemate: "Stalemate · draw",
     drawn: { repetition: "Draw · the same position three times", fifty: "Draw · fifty moves without a capture", material: "Draw · nothing left to mate with" },
@@ -141,10 +149,81 @@ const language = () => Spiral.language ?? String(navigator.language ?? "").slice
 // phone shows its own (§ 5.68).
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
 
+// Getting up, and calling someone to the free seat, so a game never stays with
+// its first two for ever. In the full view; the row is the game. A game under
+// way ends with the seat, so the first tap only asks.
+function SeatTools({ w, seats, members, free, live, onLeave }) {
+  const [sure, setSure] = useState(false);
+  const [called, setCalled] = useState([]);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  if (!seats.mine) return null;
+  const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
+  const myName = shortName(members?.find((m) => m.userId === me));
+  const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
+  const call = (m) => {
+    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    setCalled((ids) => [...ids, m.userId]);
+    sound("pick");
+    haptic("light");
+  };
+  const leave = () => {
+    if (live && !sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onLeave();
+    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return (
+    <Row style={{ flexWrap: "wrap" }}>
+      {free && others.slice(0, 3).map((m) => (
+        <Button key={m.userId} variant="secondary" disabled={called.includes(m.userId)} onPress={() => call(m)}>{w.call(shortName(m))}</Button>
+      ))}
+      <Button variant="secondary" onPress={leave}>{sure ? w.sure : w.giveUp}</Button>
+    </Row>
+  );
+}
+
+// A seat whose player has gone. Only a seated person can get up, so a seat
+// nobody comes back to would hold the post for good, however long the room
+// waited. A game in a chat is played over days, so the moment is a whole day
+// without a move, on the host's clock; then anyone else may free it. Moves
+// belong to their players, so the game ends with the seat: the first tap asks.
+function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
+  const [sure, setSure] = useState(false);
+  const sound = useSound();
+  const haptic = useHaptic();
+  const me = Spiral.viewer;
+  const who = seat ? seats.who[seat] : undefined;
+  if (!who || who === me || now === undefined || now - at < IDLE_MS) return null;
+  const shortName = (id) => (members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0]).split(" ")[0];
+  const free = () => {
+    if (!sure) {
+      setSure(true);
+      haptic("warning");
+      return;
+    }
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    setSure(false);
+    sound("tap");
+    haptic("medium");
+  };
+  return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
+}
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const members = useRoomMembers();
+  const now = useNow(60_000);
+  // When the game last moved: what `FreeSeat` counts from.
+  const stamp = { set: { path: "at", value: now ?? 0 } };
   const sound = useSound();
   const haptic = useHaptic();
   const [sel, setSel] = useState(null);
@@ -188,7 +267,7 @@ export default function App() {
   // «Check» before the name: at the end of a long one it was cut off.
   const title = over ?? `${w.turn(pos.turn)}${check ? " · " + w.check : ""}${who[pos.turn] ? " · " + name(who[pos.turn]) : " · " + w.free}`;
 
-  const claim = (c) => seats.sit(c, summary({ line: every((w) => w.plays(name(me), c)) }));
+  const claim = (c) => apply({ batch: { ops: [{ setIfAbsent: { path: ["seats", c], value: me } }, stamp] } }, summary({ line: every((w) => w.plays(name(me), c)) }));
   const tap = (i) => {
     if (targets.includes(i)) {
       const item = { id: Math.random().toString(36).slice(2, 8), f: sel, t: i, by: me };
@@ -204,7 +283,7 @@ export default function App() {
       // its player, nor the seat without the move that took it.
       const ops = who[pos.turn] ? [] : [{ setIfAbsent: { path: ["seats", pos.turn], value: me } }];
       ops.push({ listAppend: { path: "moves", item } });
-      apply(ops.length === 1 ? ops[0] : { batch: { ops } }, summary({ line, ...told }));
+      apply({ batch: { ops: [stamp, ...ops] } }, summary({ line, ...told }));
       sound(step(pos, sel, i).cap ? "pop" : "tap"); haptic("light"); setSel(null);
       return;
     }
@@ -216,8 +295,13 @@ export default function App() {
       summary({ line: every((w) => w.resigned(myColour)), result: other !== me ? other : undefined }));
   };
   // A new game, from a player; White, who opens it, is called.
-  const reset = () => apply({ batch: { ops: [{ set: { path: "moves", value: [] } }, { del: { path: "resigned" } }] } },
+  const cleared = [{ set: { path: "moves", value: [] } }, { del: { path: "resigned" } }];
+  const reset = () => apply({ batch: { ops: [...cleared, stamp] } },
     summary({ line: every((w) => w.fresh), ...seats.ping("w") }));
+
+  const clear = () => apply({ batch: { ops: [...cleared, stamp] } });
+  // The seat and the game in one action: moves are their players'.
+  const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
   const pairs = [];
   for (let k = 0; k < log.length; k += 2) pairs.push(`${k / 2 + 1}. ${log[k]}${log[k + 1] ? " " + log[k + 1] : ""}`);
@@ -231,7 +315,7 @@ export default function App() {
     <Scene theme="board">
       <Stack>
         <div style={{ paddingRight: 34, minWidth: 0 }}>
-          <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</Text>
+          <Text variant="title" truncate>{title}</Text>
         </div>
         <Board cols={8} style={{ boxShadow: "0 0 0 3px #1a100a" }}>
           {(flip ? [...pos.b.keys()].reverse() : [...pos.b.keys()]).map((i) => {
@@ -244,6 +328,8 @@ export default function App() {
               <div
                 key={i}
                 data-sq={i}
+                role="gridcell"
+                aria-label={s ? `${sq(i)}, ${w.piece[c.toLowerCase()]}, ${s === "w" ? w.white : w.black}` : sq(i)}
                 onClick={() => tap(i)}
                 style={{ background: bg, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: target && s ? "inset 0 0 0 3px rgb(43 27 18 / 0.6)" : undefined }}
               >
@@ -272,9 +358,11 @@ export default function App() {
           <Row between>
             <Meta>{w.moves(Math.ceil(log.length / 2))}</Meta>
             {over
-              ? <Button variant="secondary" disabled={!myColour} onPress={reset}>{w.newGame}</Button>
+              ? <Button variant="secondary" onPress={reset}>{w.newGame}</Button>
               : <Button variant="secondary" disabled={!myColour} onPress={resign}>{w.resign}</Button>}
           </Row>
+          <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : pos.turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <SeatTools w={w} seats={seats} members={members} free={!who.w ? "w" : !who.b ? "b" : undefined} live={log.length > 0 && !over} onLeave={clear} />
         </Only>
       </Stack>
     </Scene>

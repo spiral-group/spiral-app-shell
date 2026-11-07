@@ -48,6 +48,10 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .cf-a, .cf-b, .cf-c, .cf-glow, .cf-spark, .cf-lit { animation: none; } }
 `;
 
+// A face drawn in the picture, where the kit's Avatar cannot stand. By code
+// point: `name[0]` is half a glyph when a name starts with an emoji.
+const firstLetter = (name) => [...String(name).replace(/^@/, "").trim()][0]?.toUpperCase() ?? "?";
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
@@ -58,6 +62,7 @@ export default function App() {
   const me = Spiral.viewer;
 
   const nameOf = (id) => members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0];
+  const photoOf = (id) => members?.find((m) => m.userId === id)?.avatarUrl;
   const by = isObject(state.by) ? state.by : {};
   const around = Object.entries(by)
     // Nobody sits until the host's clock has answered: before it, everyone
@@ -72,7 +77,7 @@ export default function App() {
   const dying = heat < 0.45;
 
   const [flare, setFlare] = useState(0);
-  const lastStoke = useRef(0);
+  const lastStoke = useRef(-Infinity);
   useChanged(stokedAt, (t) => { setFlare(t); lastStoke.current = performance.now(); });
 
   const myName = nameOf(me);
@@ -100,7 +105,7 @@ export default function App() {
     <Scene theme="night">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{dying ? w.dying : w.title}</Text>
+        <Text variant="title" truncate>{dying ? w.dying : w.title}</Text>
         <Fill>
           <div className="cf" style={{ height: "100%" }}>
             <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMax meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }} aria-hidden="true">
@@ -121,9 +126,18 @@ export default function App() {
                     <ellipse cx={x} cy={y + 8} rx="9" ry="2.5" fill="#000000" opacity="0.35" />
                     <circle className="cf-lit" cx={x} cy={y} r="10" fill="none" stroke="#fdba74" strokeWidth="1.3" />
                     <circle cx={x} cy={y} r="8.5" style={{ fill: accent(i) }} stroke="#1e1b4b" strokeWidth="1.2" />
-                    <text x={x} y={y + 0.5} textAnchor="middle" dominantBaseline="central" fontSize="8.5" fontWeight="700" fill="#1e1b4b">
-                      {nameOf(id)[0]?.toUpperCase()}
-                    </text>
+                    {photoOf(id)
+                      ? (
+                        <>
+                          <clipPath id={`cf-face-${i}`}><circle cx={x} cy={y} r="8" /></clipPath>
+                          <image href={photoOf(id)} x={x - 8} y={y - 8} width="16" height="16" preserveAspectRatio="xMidYMid slice" clipPath={`url(#cf-face-${i})`} />
+                        </>
+                      )
+                      : (
+                        <text x={x} y={y + 0.5} textAnchor="middle" dominantBaseline="central" fontSize="8.5" fontWeight="700" fill="#1e1b4b">
+                          {firstLetter(nameOf(id))}
+                        </text>
+                      )}
                   </g>
                 );
               })}

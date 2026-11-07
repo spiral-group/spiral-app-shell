@@ -3,11 +3,11 @@ Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 
 Brief 0066 / ADR-0007. The look an Interactive Post has by default.
 
-Every colour, radius and font here is a Compound semantic token. Nothing is
-transcribed: a hard-coded hex would be a copy that drifts the first time
-Element changes a shade, and the whole reason the kit exists is that a
-generated app should look like the client rather than like whatever the model
-felt like that day.
+Outside a scene, every colour, radius and font here is a Compound semantic
+token: a hard-coded hex would be a copy that drifts the first time the tokens
+change a shade, and the kit exists so that a generated app looks like the
+client rather than like whatever the model felt like that day. A scene's
+colours are its picture (§ 5.76), measured and written down below.
 
 Targets are 44 px minimum. A post is a timeline row, so a control that misses
 is a control the user thinks is broken rather than one they try again.
@@ -56,7 +56,7 @@ make a chat row animate at someone who asked the whole phone not to.
   container-name: spiral;
   color: var(--cpd-color-text-primary);
   font-family: -apple-system, system-ui, var(--cpd-font-family-sans, sans-serif);
-  font-size: 15px;
+  font-size: calc(15px * var(--s-type));
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 
@@ -72,6 +72,30 @@ make a chat row animate at someone who asked the whole phone not to.
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* DYNAMIC TYPE (368). The kit's text follows the phone's text size inside the
+   frame a post already has; nothing else about the frame moves.
+
+   `--s-dt` is the phone's size over the default, read in `platform.ts` from
+   the system's own body style: 1 until then, so the ruler measures what it
+   always did. A row is fixed and never scrolls, so it gives a little and the
+   viewer, which does scroll, gives the most; everything past that is what the
+   viewer is for. Never below the design size: the kit's small type is already
+   at the ruler's floor.
+
+   A post with a board, a square, a canvas or a picture is a game scene and
+   stays as drawn (operator): its text is laid out around the picture, and
+   taking height from a board moves what a finger aims at. */
+.s-root {
+  --s-type-cap: 1.15;
+  --s-type: clamp(1, var(--s-dt, 1), var(--s-type-cap));
+}
+html[data-spiral-viewport="expanded"] .s-root {
+  --s-type-cap: 1.6;
+}
+html .s-root:has(.s-board, .s-square, canvas, svg) {
+  --s-type-cap: 1;
 }
 
 /* `.s-root` is in this list, not just its descendants. Left out, its own
@@ -93,17 +117,11 @@ make a chat row animate at someone who asked the whole phone not to.
 }
 
 .s-text--title {
-  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.s-text--body {
-  font-size: 15px;
-}
-
 .s-text--caption {
-  font-size: 13px;
   color: var(--cpd-color-text-secondary);
 }
 
@@ -149,7 +167,7 @@ make a chat row animate at someone who asked the whole phone not to.
 }
 
 .s-input__label {
-  font-size: 13px;
+  font-size: calc(13px * var(--s-type));
   color: var(--cpd-color-text-secondary);
 }
 
@@ -165,16 +183,19 @@ make a chat row animate at someone who asked the whole phone not to.
      when a field takes focus, and a post is a fixed row that cannot zoom —
      the app slid and doubled over its own picture. The viewport forbids
      the zoom too; this is the belt to that brace. */
-  font-size: 16px;
+  font-size: calc(16px * var(--s-type));
   /* The one place in a post where text is meant to be touched. */
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
 }
 
-.s-input__field:focus {
+/* `.s-root` so that it outranks a scene's own field, which came later at the
+   same weight and left a focused field with no sign of it at all. */
+.s-root .s-input__field:focus {
   outline: none;
-  border-color: var(--cpd-color-border-focused);
+  border-color: var(--s-focus, var(--cpd-color-border-focused));
+  box-shadow: inset 0 0 0 1px var(--s-focus, var(--cpd-color-border-focused));
 }
 
 .s-button--primary {
@@ -200,11 +221,14 @@ make a chat row animate at someone who asked the whole phone not to.
   cursor: default;
 }
 
+/* `--s-focus` is the app's focus colour until a scene or a vivid card says
+   otherwise: the app's blue on a scene's background could not be seen. */
 .s-button:focus-visible,
 .s-choice:focus-visible,
 .s-check:focus-visible,
-.s-counter button:focus-visible {
-  outline: 2px solid var(--cpd-color-border-focused);
+.s-counter button:focus-visible,
+.s-swatch:focus-visible {
+  outline: 2px solid var(--s-focus, var(--cpd-color-border-focused));
   outline-offset: 2px;
 }
 
@@ -236,6 +260,17 @@ make a chat row animate at someone who asked the whole phone not to.
   border-color: var(--cpd-color-border-interactive-primary);
 }
 
+.s-choice:active:not(:disabled) {
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+/* Off is off: a disabled option looked exactly like a live one. */
+.s-choice:disabled,
+.s-check:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* Behind the label, so a long option stays readable over its own bar. */
 .s-choice__fill {
   position: absolute;
@@ -252,11 +287,13 @@ make a chat row animate at someone who asked the whole phone not to.
 
 .s-choice__label {
   flex: 1;
+  /* Or a long label pushes its count out of the option. */
+  min-width: 0;
 }
 
 .s-choice__share {
   color: var(--cpd-color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px * var(--s-type));
   font-variant-numeric: tabular-nums;
 }
 
@@ -279,6 +316,11 @@ make a chat row animate at someone who asked the whole phone not to.
   -webkit-tap-highlight-color: transparent;
 }
 
+.s-check__label {
+  flex: 1;
+  min-width: 0;
+}
+
 .s-check__box {
   display: flex;
   align-items: center;
@@ -291,6 +333,10 @@ make a chat row animate at someone who asked the whole phone not to.
   color: var(--cpd-color-text-on-solid-primary);
   font-size: 13px;
   line-height: 1;
+}
+
+.s-check:active:not(:disabled) .s-check__box {
+  background: var(--cpd-color-bg-subtle-secondary);
 }
 
 .s-check--done .s-check__box {
@@ -329,6 +375,10 @@ make a chat row animate at someone who asked the whole phone not to.
   -webkit-tap-highlight-color: transparent;
 }
 
+.s-counter button:active:not(:disabled) {
+  background: var(--cpd-color-bg-subtle-primary);
+}
+
 .s-counter button:disabled {
   opacity: 0.4;
   cursor: default;
@@ -340,6 +390,33 @@ make a chat row animate at someone who asked the whole phone not to.
   font-weight: 600;
   /* Digits must not shift the buttons as the number grows. */
   font-variant-numeric: tabular-nums;
+}
+
+/* One line, cut with an ellipsis: a name, a status, a title that must not
+   push its neighbours. Nineteen hand-written copies of these three rules
+   before `truncate` on Text and Meta. A Meta is a flex row, where
+   `text-overflow` never fires, so it goes back to a block. */
+.s-truncate {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.s-meta.s-truncate {
+  display: block;
+}
+
+/* A tap surface a post draws itself: a tile, a board cell. `role` or a label
+   is what says it is one; the press is the kit's, on any background. Opacity,
+   because a filter does not reach an SVG shape in every WebKit. */
+.s-root [role="button"],
+.s-board > [aria-label] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.s-root [role="button"]:active,
+.s-board > [aria-label]:active {
+  opacity: 0.7;
 }
 
 /* Row, List */
@@ -423,6 +500,19 @@ make a chat row animate at someone who asked the whole phone not to.
   user-select: none;
 }
 
+.s-avatar--monogram,
+.s-avatar--monogram-large {
+  color: #fff;
+}
+
+.s-avatar--monogram {
+  background: linear-gradient(var(--spiral-monogram-small-top), var(--spiral-monogram-small-bottom));
+}
+
+.s-avatar--monogram-large {
+  background: linear-gradient(var(--spiral-monogram-top), var(--spiral-monogram-bottom));
+}
+
 .s-avatar img {
   width: 100%;
   height: 100%;
@@ -436,7 +526,6 @@ make a chat row animate at someone who asked the whole phone not to.
   align-items: center;
   gap: 6px;
   color: var(--cpd-color-text-secondary);
-  font-size: 13px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -615,7 +704,7 @@ html[data-spiral-viewport="expanded"] .s-grid {
 /* The row draws its expand button over the top-right 32 px of the post.
    The first line of a post — a title, a row of captions — keeps clear of it;
    nothing else does, and the viewer has no such button. Before this, the
-   right-hand caption of every two-sided header ("⚫ Emmm", "0 з 12 зібр…")
+   right-hand caption of every two-sided header ("⚫ Світлана", "0 з 12 зібр…")
    sat under the button (lab, 2026-09-18). */
 /* `<Only>` is a pass-through, not a first child. It renders a plain wrapper,
    so a post that puts its whole row layout inside `<Only in="row">` — which
@@ -696,10 +785,12 @@ html:not([data-spiral-viewport="expanded"]) .s-root > .s-stack > .s-only > :firs
 /* Every kit control on a vivid tone is frosted glass in the card's colour;
    a Choice keeping the theme's grey "0 голосів" on purple read 1.6:1
    (lab, 2026-09-18). */
+.s-card[data-tone-vivid] {
+  --s-focus: #ffffff;
+}
 .s-card[data-tone-vivid] .s-choice,
-.s-card[data-tone-vivid] .s-check,
-.s-card[data-tone-vivid] .s-counter,
-.s-card[data-tone-vivid] .s-input {
+.s-card[data-tone-vivid] .s-input__field,
+.s-card[data-tone-vivid] .s-counter button {
   background: rgb(0 0 0 / 0.22);
   color: var(--s-fg);
   border-color: transparent;
@@ -714,8 +805,23 @@ html:not([data-spiral-viewport="expanded"]) .s-root > .s-stack > .s-only > :firs
 .s-card[data-tone-vivid] .s-choice--picked {
   background: rgb(255 255 255 / 0.22);
 }
-.s-card[data-tone-vivid] .s-choice__bar {
+.s-card[data-tone-vivid] .s-choice__fill {
   background: rgb(255 255 255 / 0.28);
+}
+.s-card[data-tone-vivid] .s-check__box {
+  border-color: var(--s-fg-muted);
+}
+.s-card[data-tone-vivid] .s-check--done .s-check__box {
+  border-color: var(--s-fg);
+  background: var(--s-fg);
+  color: #1c1c1e;
+}
+.s-card[data-tone-vivid] .s-check--done .s-check__label,
+.s-card[data-tone-vivid] .s-input__label {
+  color: var(--s-fg-muted);
+}
+.s-card[data-tone-vivid] .s-progress__fill {
+  background: var(--s-fg);
 }
 .s-card[data-tone-vivid] .s-progress {
   background: rgb(0 0 0 / 0.25);
@@ -732,6 +838,16 @@ html:not([data-spiral-viewport="expanded"]) .s-root > .s-stack > .s-only > :firs
 .s-card[data-tone-vivid] .s-button--primary {
   background: rgb(255 255 255 / 0.92);
   color: #1c1c1e;
+}
+/* Pressed in the card's own colours: at the same weight and later, the rules
+   above took the buttons' pressed state away. */
+.s-card[data-tone-vivid] .s-button--primary:active:not(:disabled) {
+  background: rgb(255 255 255 / 0.76);
+}
+.s-card[data-tone-vivid] .s-button--secondary:active:not(:disabled),
+.s-card[data-tone-vivid] .s-choice:active:not(:disabled),
+.s-card[data-tone-vivid] .s-counter button:active:not(:disabled) {
+  background: rgb(0 0 0 / 0.42);
 }
 
 /* Vivid: white text, the same in both themes. Every stop is dark enough
@@ -857,14 +973,14 @@ html[data-spiral-viewport="expanded"] .s-scroll {
 
 /* Text sizes step with the box, within reason. */
 .s-text--title {
-  font-size: clamp(15px, 6.5cqmin, 22px);
+  font-size: calc(clamp(15px, 6.5cqmin, 22px) * var(--s-type));
 }
 .s-text--body {
-  font-size: clamp(13px, 5cqmin, 17px);
+  font-size: calc(clamp(13px, 5cqmin, 17px) * var(--s-type));
 }
 .s-text--caption,
 .s-meta {
-  font-size: clamp(11px, 4cqmin, 14px);
+  font-size: calc(clamp(11px, 4cqmin, 14px) * var(--s-type));
 }
 
 /* ONE COLOUR TO PAINT WITH.
@@ -1003,6 +1119,7 @@ html[data-spiral-viewport="expanded"] .s-scroll {
   --s-display-case: none;
   --s-display-spacing: -0.01em;
   --s-radius: 14px;
+  --s-focus: var(--s-accent);
 }
 .s-root.s-scene {
   background: var(--s-bg);
@@ -1055,8 +1172,12 @@ html[data-spiral-viewport="expanded"] .s-scroll {
   background: var(--s-accent);
   color: var(--s-on-accent);
 }
+/* Pressed, it stays the scene's: the app's blue in
+   `.s-button--primary:active` outranks the rule above, and a dark label on it
+   fell to 1.3:1 (368). The accent moves toward its own label rather than
+   toward black, because a darker near-black is no press at all. */
 .s-scene .s-button--primary:active:not(:disabled) {
-  filter: brightness(0.92);
+  background: color-mix(in srgb, var(--s-accent) 88%, var(--s-on-accent));
 }
 .s-scene .s-button--secondary,
 .s-scene .s-counter button {
@@ -1072,6 +1193,9 @@ html[data-spiral-viewport="expanded"] .s-scroll {
   border-color: var(--s-line);
   border-radius: var(--s-radius);
 }
+.s-scene .s-choice:active:not(:disabled) {
+  background: var(--s-control-strong);
+}
 .s-scene .s-choice--picked {
   border-color: var(--s-accent);
   box-shadow: inset 0 0 0 1px var(--s-accent);
@@ -1084,6 +1208,9 @@ html[data-spiral-viewport="expanded"] .s-scroll {
 }
 .s-scene .s-check__box {
   border-color: var(--s-fg-muted);
+}
+.s-scene .s-check:active:not(:disabled) .s-check__box {
+  background: var(--s-control-strong);
 }
 .s-scene .s-check--done .s-check__box {
   border-color: var(--s-accent);
@@ -1117,7 +1244,7 @@ html[data-spiral-viewport="expanded"] .s-scroll {
    title in DIN Condensed stood a third lower than in the rounded face. */
 .s-scene--poster .s-text--title,
 .s-scene--field .s-text--title {
-  font-size: clamp(19px, 8.5cqmin, 29px);
+  font-size: calc(clamp(19px, 8.5cqmin, 29px) * var(--s-type));
 }
 .s-scene--poster .s-hero,
 .s-scene--field .s-hero {

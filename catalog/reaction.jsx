@@ -133,7 +133,7 @@ export default function App() {
   return (
     <Scene theme="poster">
       <Stack>
-        <Text variant="title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</Text>
+        <Text variant="title" truncate>{w.title}</Text>
         <Fill>
           <div
             ref={panel}

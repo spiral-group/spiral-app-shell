@@ -8,6 +8,8 @@ optimisation.
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { compileJsx } from "./compile";
+import { link } from "./link";
 import { TranspileError, initTranspiler, transpile } from "./transpile";
 
 beforeAll(async () => {
@@ -115,5 +117,26 @@ describe("transpile", () => {
 
   it("reports a syntax error as a TranspileError", () => {
     expect(() => transpile(`export default () => {`, "app.jsx")).toThrow(TranspileError);
+  });
+});
+
+/**
+ * Question 374: a catalogue template arrives compiled, and the frame only
+ * links it. Linking is where the allow-list lives, so a module compiled
+ * anywhere is held to it exactly as a source compiled in the frame.
+ */
+describe("a compiled module", () => {
+  it("is what transpile makes, once linked", () => {
+    const source = `import { Button } from "@spiral/ui";\nexport default () => <Button>hi</Button>;`;
+    const compiled = compileJsx(source, "app.jsx");
+    expect(compiled).toContain(`"react/jsx-runtime"`);
+    expect(compiled).not.toContain("<Button>");
+    expect(link(compiled, "spiral-app://a-1")).toBe(transpile(source, "app.jsx", "spiral-app://a-1"));
+  });
+
+  it("is refused an import the runtime does not provide", () => {
+    expect(() => link(`import x from "lodash"; export default () => x;`)).toThrow(TranspileError);
+    expect(() => link(`export default () => import("https://example.org/x.js");`)).toThrow(TranspileError);
+    expect(() => link(`const u = "x"; export default () => import(u);`)).toThrow(TranspileError);
   });
 });
