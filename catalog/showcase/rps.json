@@ -1,0 +1,42 @@
+{
+  "seats": {
+    "A": "@alice:example.org",
+    "B": "@vasylyna:example.org"
+  },
+  "from": 1,
+  "at": "@now-300000",
+  "by": {
+    "@alice:example.org": {
+      "sealed": {
+        "r1": "60cf890aabcf97996e2fed36c1a3f5fea02016cf641dafaa5eace8ac19c2d1c9",
+        "r2": "3fde2a781659bf14429eda2ed4a65166a8f9aab77fbef2ae4c681a8a9248eb8e"
+      },
+      "opened": {
+        "r1": {
+          "v": "rock",
+          "s": "d4c57a18368f70e3e164f8e152f41e8a"
+        },
+        "r2": {
+          "v": "paper",
+          "s": "17e6e54d5f0e013728f511e68c01ab7d"
+        }
+      }
+    },
+    "@vasylyna:example.org": {
+      "sealed": {
+        "r1": "8d7abdf429d9847f6ff07c7432aa42be7be7e189ee3edb8ae4c128be21f9f519",
+        "r2": "2170b497e2f6963353769fb2a7d19a00b0af3b79bd635087b2d022061b9a6c1c"
+      },
+      "opened": {
+        "r1": {
+          "v": "scissors",
+          "s": "7ff0aa9d49d4207ebc19aba58ac3c0d8"
+        },
+        "r2": {
+          "v": "scissors",
+          "s": "00118dd6ca0a88b8b03bdb97b52c73f4"
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Grid, Text, Meta, Button, Choice, Only } from "@spiral/ui";
+import { Scene, Stack, Fill, Row, Text, Meta, Button, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const WIN = 3; // rounds to win the match
 
@@ -18,6 +19,7 @@ const WORDS = {
     watch: "Двоє грають, решта дивиться", take: "Оберіть — і ви в грі", draw: "нічия", roundOf: (n) => `раунд ${n}`,
     last: (k, a, b, w) => `Раунд ${k}: ${a} · ${b} — ${w}`, again: "Ще матч", fresh: "Новий матч", broken: (n) => `${n}: відкритий хід не той, що в конверті`,
     inEnvelope: (n) => `${n}: хід у конверті`, plays: (n) => `${n} у грі`, history: "Раунди", you: "ви", bestOf: `До ${WIN} перемог`,
+    You: "Ви", yourMove: "ваш хід", chosen: "обрано", thinking: "обирає…", open: "грайте!", waitChip: "чекаємо…", opening: "Відкриваємо…", roundYours: "Раунд ваш!", roundTo: (n) => `Раунд за: ${n}`, drawAgain: "Нічия — ще раз",
   },
   ru: {
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
@@ -28,6 +30,7 @@ const WORDS = {
     watch: "Двое играют, остальные смотрят", take: "Выберите — и вы в игре", draw: "ничья", roundOf: (n) => `раунд ${n}`,
     last: (k, a, b, w) => `Раунд ${k}: ${a} · ${b} — ${w}`, again: "Ещё матч", fresh: "Новый матч", broken: (n) => `${n}: открытый ход не тот, что в конверте`,
     inEnvelope: (n) => `${n}: ход в конверте`, plays: (n) => `${n} в игре`, history: "Раунды", you: "вы", bestOf: `До ${WIN} побед`,
+    You: "Вы", yourMove: "ваш ход", chosen: "выбрано", thinking: "выбирает…", open: "играйте!", waitChip: "ждём…", opening: "Открываем…", roundYours: "Раунд ваш!", roundTo: (n) => `Раунд за: ${n}`, drawAgain: "Ничья — ещё раз",
   },
   en: {
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
@@ -38,6 +41,7 @@ const WORDS = {
     watch: "Two play, the rest watch", take: "Pick one to play", draw: "a draw", roundOf: (n) => `round ${n}`,
     last: (k, a, b, w) => `Round ${k}: ${a} · ${b} — ${w}`, again: "Another match", fresh: "New match", broken: (n) => `${n} opened a move other than the sealed one`,
     inEnvelope: (n) => `${n} has sealed a move`, plays: (n) => `${n} joined`, history: "Rounds", you: "you", bestOf: `First to ${WIN} wins`,
+    You: "You", yourMove: "your move", chosen: "picked", thinking: "picking…", open: "join in", waitChip: "waiting…", opening: "Opening…", roundYours: "Your round!", roundTo: (n) => `${n} takes the round`, drawAgain: "Draw — go again",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -50,11 +54,36 @@ const BEATS = { rock: "scissors", scissors: "paper", paper: "rock" };
 const winnerOf = (a, b) => (a === b ? null : BEATS[a] === b ? "A" : "B");
 
 const CSS = `
-@keyframes rps-shake { 0%, 100% { transform: translateY(0) rotate(0); } 15%, 45%, 75% { transform: translateY(-18%) rotate(-8deg); } 30%, 60% { transform: translateY(0) rotate(0); } }
-@keyframes rps-reveal { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
-.rps-shake { animation: rps-shake 0.9s ease-in-out both; }
-.rps-reveal { animation: rps-reveal 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) 0.9s both; }
-@media (prefers-reduced-motion: reduce) { .rps-shake, .rps-reveal { animation: none; } }
+.rps-stage { container-type: size; position: relative; height: 100%; }
+.rps-duel { --hw: min(38cqw, 57cqh); position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; gap: 7cqw; }
+.rps-side { display: flex; flex-direction: column; align-items: center; gap: 3cqh; min-width: 0; }
+.rps-hop { transition: transform 0.4s var(--s-ease-out); }
+.rps-card { position: relative; width: var(--hw); aspect-ratio: 3 / 4; }
+.rps-face { position: absolute; inset: 0; border-radius: 16% / 12%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: filter 0.4s var(--s-ease-out); box-shadow: 0 3cqmin 7cqmin rgb(0 0 0 / 0.35); }
+.rps-front { color: #5b0f1f; gap: calc(var(--hw) * 0.07);
+  background-color: #fdb4be;
+  background-image: repeating-linear-gradient(45deg, rgb(91 15 31 / 0.07) 0 calc(var(--hw) * 0.05), transparent 0 calc(var(--hw) * 0.1)), repeating-linear-gradient(-45deg, rgb(91 15 31 / 0.07) 0 calc(var(--hw) * 0.05), transparent 0 calc(var(--hw) * 0.1)), linear-gradient(160deg, #ffe4e6, #fda4af);
+  box-shadow: inset 0 0 0 calc(var(--hw) * 0.045) rgb(255 255 255 / 0.55), 0 3cqmin 7cqmin rgb(0 0 0 / 0.35); }
+.rps-front small { font-size: calc(var(--hw) * 0.12); font-weight: 700; line-height: 1.2; background: rgb(255 255 255 / 0.72); padding: calc(var(--hw) * 0.02) calc(var(--hw) * 0.07); border-radius: 999px; max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rps-back { background: #ffffff; color: #5b0f1f; font-size: calc(var(--hw) * 0.48); line-height: 1; }
+.rps-lost .rps-face { filter: saturate(0.25) brightness(0.72); }
+.rps-badge { position: relative; width: calc(var(--hw) * 0.44); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: calc(var(--hw) * 0.22); line-height: 1; background: #5b0f1f; color: #ffe4e6; box-shadow: 0 0 0 calc(var(--hw) * 0.03) #ffffff, 0 calc(var(--hw) * 0.03) calc(var(--hw) * 0.08) rgb(91 15 31 / 0.35); }
+.rps-badge--them { background: #f9a8d4; color: #5b0f1f; }
+.rps-badge--empty { background: rgb(91 15 31 / 0.18); color: #5b0f1f; box-shadow: 0 0 0 calc(var(--hw) * 0.03) rgb(255 255 255 / 0.7); }
+.rps-badge--nudge { animation: rps-nudge 2.4s var(--s-ease-in-out) infinite; }
+.rps-mark { position: relative; display: inline-grid; }
+.rps-tick { position: absolute; right: -8%; bottom: -8%; width: calc(var(--hw) * 0.185); aspect-ratio: 1; border-radius: 50%; background: #15803d; color: #ffffff; font-style: normal; font-size: calc(var(--hw) * 0.12); display: grid; place-items: center; box-shadow: 0 0 0 calc(var(--hw) * 0.025) #ffffff; }
+@keyframes rps-nudge { 0%, 70%, 100% { transform: scale(1); } 80% { transform: scale(1.08); } 90% { transform: scale(0.98); } }
+.rps-name { display: flex; align-items: center; gap: 1.6cqw; max-width: calc(var(--hw) * 1.15); font-weight: 700; font-size: min(7.6cqh, 15px); line-height: 1; }
+.rps-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.92; }
+.rps-name span { flex: none; min-width: 1.5em; padding: 0.18em 0.4em; border-radius: 999px; background: rgb(0 0 0 / 0.28); text-align: center; font-variant-numeric: tabular-nums; }
+.rps-picks { display: flex; gap: 2.4cqi; }
+.rps-picks .s-button.s-button--secondary { flex: 1 1 0; min-width: 0; border-radius: 999px; background: rgb(0 0 0 / 0.26); color: inherit; font-size: clamp(20px, 6.2cqi, 30px); line-height: 1.2; padding: 1.8cqi 0; transition: transform 0.18s var(--s-ease-out), opacity 0.2s; }
+.rps-picks .s-button.s-button--secondary:active:not(:disabled) { transform: scale(0.95); background: rgb(0 0 0 / 0.36); }
+.rps-picks .s-button:disabled { opacity: 0.45; }
+.rps-status { font-size: clamp(12px, 3.9cqi, 16px); font-weight: 700; text-align: center; line-height: 1.25; min-height: 1.25em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rps-status--win { color: #fde68a; }
+@media (prefers-reduced-motion: reduce) { .rps-badge--nudge { animation: none; } .rps-hop, .rps-face { transition: none; } }
 `;
 
 // Getting up, and calling someone to the free seat, so a game never stays with
@@ -182,26 +211,93 @@ export default function App() {
     },
   });
 
-  // «Rock, paper, scissors — shoot!»: the hands shake and open when a round
-  // is played while the post is on screen.
-  const [shown, setShown] = useState(0);
-  useChanged(rounds.length, (n, before) => {
-    if (n > before) {
-      setShown(n);
-      const win = rounds.at(-1)?.win;
-      const mySide = seats.who.A === me ? "A" : seats.who.B === me ? "B" : null;
-      sound(!win ? "tick" : win === mySide ? "win" : mySide ? "lose" : "pop");
-    }
-  });
-
+  // «Rock, paper, scissors — shoot!» (the pilot, 2026-11-13): when a round is
+  // played while the post is open, this phone's card shakes, both cards flip
+  // over on a spring, the winner hops and the loser dims. Until the cards
+  // land the title, the score and the verdict keep the round before: nothing
+  // is told before it is seen. A round played while the post was closed is
+  // simply there, face up.
   const mySide = seats.who.A === me ? "A" : seats.who.B === me ? "B" : null;
   const theirSide = mySide ? other(mySide) : null;
+  const order = mySide === "B" ? ["B", "A"] : ["A", "B"];
+  const refs = useRef({});
+  const stageRef = useRef(null);
+  const statusRef = useRef(null);
+  // `hold`: a round being turned over — its cards still face down (`back`
+  // false) or already turned (`back` true) but not landed. `closing`: the
+  // round before going face down again as the next one starts.
+  const [hold, setHold] = useState(null);
+  const [closing, setClosing] = useState(null);
+  // A few frames' wait, so a face swap is painted before the next half
+  // turns — a timer, because a post off screen gets no frames at all.
+  const frame = () => new Promise((r) => setTimeout(r, 60));
+  const turn = (el, from, to, options) => animate(el, [{ transform: `perspective(900px) rotateY(${from}deg)` }, { transform: `perspective(900px) rotateY(${to}deg)` }], options);
+  const flip = async (sides, middle) => {
+    await Promise.all(sides.map((s, i) => turn(refs.current[s]?.flip, 0, 90, { duration: 170, delay: i * 50, easing: EASE.in })));
+    middle();
+    await frame();
+    // The second card a beat later — by a timer: a spring with a `delay`
+    // commits its first frame in WebKit.
+    await Promise.all(sides.map((s, i) => new Promise((r) => setTimeout(r, i * 50)).then(() => turn(refs.current[s]?.flip, -90, 0, { easing: { stiffness: 190, damping: 19 } }))));
+  };
+
+  const showLast = Boolean(last) && sealedRound.sealed.length === 0;
+  useChanged(rounds.length, (n, before) => {
+    if (n <= before) return;
+    const r = rounds.at(-1);
+    const done = score.A === WIN || score.B === WIN;
+    setHold({ k: r.k, back: false });
+    (async () => {
+      await frame();
+      const shake = [
+        { transform: "translateY(0) rotate(0deg)" },
+        { transform: "translateY(-6px) rotate(-8deg)", offset: 0.2 },
+        { transform: "translateY(0) rotate(7deg)", offset: 0.4 },
+        { transform: "translateY(-4px) rotate(-5deg)", offset: 0.6 },
+        { transform: "translateY(0) rotate(3deg)", offset: 0.8 },
+        { transform: "translateY(0) rotate(0deg)" },
+      ];
+      await Promise.all((mySide ? [mySide] : order).map((s) => animate(refs.current[s]?.hop, shake, { duration: 550, easing: EASE.inOut, fill: "none" })));
+      await flip(order, () => setHold({ k: r.k, back: true }));
+      setHold(null);
+      sound(!r.win ? "tick" : r.win === mySide ? "win" : mySide ? "lose" : "pop");
+      if (r.win && r.win === mySide) haptic("success");
+      if (r.win) {
+        animate(refs.current[r.win]?.hop, [{ transform: "translateY(0) scale(1)" }, { transform: "translateY(-8px) scale(1.12)", offset: 0.45 }, { transform: "translateY(0) scale(1.06)" }], { duration: 550, easing: EASE.out, fill: "none" });
+        animate(refs.current[other(r.win)]?.hop, [{ transform: "scale(1)" }, { transform: "scale(0.9)" }], { duration: 400, easing: EASE.out, fill: "none" });
+      }
+      animate(statusRef.current, [{ opacity: 0, transform: "scale(0.6)" }, { opacity: 1, transform: "scale(1)" }], { easing: { stiffness: 460, damping: 20 }, fill: "none" });
+      if (done && r.win) {
+        const left = order.indexOf(r.win) === 0;
+        burst(stageRef.current, { from: [left ? 0.3 : 0.7, 0.45], up: true, count: 30 });
+      }
+    })();
+  });
+  // The next round begins (someone picks): the last one goes face down.
+  useChanged(showLast ? `up${last?.k}` : "down", (now, before) => {
+    if (now !== "down" || !String(before).startsWith("up") || hold) return;
+    setClosing(Number(String(before).slice(2)));
+    (async () => {
+      await frame();
+      await flip(order, () => setClosing(null));
+    })();
+  });
+
+  // What the post shows: the round being turned over is not counted yet.
+  const shownRounds = hold ? rounds.slice(0, -1) : rounds;
+  const shownScore = { A: 0, B: 0 };
+  for (const r of shownRounds) if (r.win) shownScore[r.win] += 1;
+  const shownOver = shownScore.A === WIN || shownScore.B === WIN;
+  const shownWinner = shownOver ? (shownScore.A === WIN ? "A" : "B") : null;
+  const faceUp = hold ? (hold.back ? last : null) : closing !== null ? rounds.find((r) => r.k === closing) ?? last : showLast ? last : null;
+  const landed = faceUp && !hold ? faceUp : null;
+
   const iSealed = sealedRound.sealed.includes(me);
   const theySealed = theirSide && seats.who[theirSide] ? sealedRound.sealed.includes(seats.who[theirSide]) : false;
   const canPick = !over && !iSealed && (mySide !== null || !seats.full);
 
   const pick = async (move) => {
-    if (!canPick) return;
+    if (!canPick || hold) return;
     haptic("medium");
     sound("tap");
     let side = mySide;
@@ -237,13 +333,14 @@ export default function App() {
     return user && user !== me && (!sealedRound.sealed.includes(user) || (sealedRound.sealed.length === 2 && sealedRound.opened[user] === undefined));
   });
 
-  const title = over
-    ? (seats.who[matchWinner] === me ? w.youWon(WIN, Math.min(score.A, score.B)) : w.won(first(seats.who[matchWinner]), WIN, Math.min(score.A, score.B)))
+  // The score from where this phone sits: its own side first, as the cards are.
+  const [s1, s2] = order.map((s) => shownScore[s]);
+  const title = shownOver
+    ? (seats.who[shownWinner] === me ? w.youWon(WIN, Math.min(shownScore.A, shownScore.B)) : w.won(first(seats.who[shownWinner]), WIN, Math.min(shownScore.A, shownScore.B)))
     : !seats.who.A && !seats.who.B && rounds.length === 0 ? w.title
-    : w.round(current - from + 1, score.A, score.B);
+    : w.round(shownRounds.length + 1, s1, s2);
 
-  const status = over ? ""
-    : sealedRound.broken.length ? w.broken(first(sealedRound.broken[0]))
+  const waiting = sealedRound.broken.length ? w.broken(first(sealedRound.broken[0]))
     : !mySide ? (seats.full ? w.watch : sealedRound.sealed.length ? w.theirs(first(sealedRound.sealed[0])) : w.take)
     : iSealed && sealedRound.mine === undefined && sealedRound.opened[me] === undefined ? w.elsewhere
     : iSealed && !theySealed ? (seats.who[theirSide] ? w.sealed(first(seats.who[theirSide])) : w.alone)
@@ -251,82 +348,83 @@ export default function App() {
     : iSealed && theySealed ? w.opens(first(seats.who[theirSide]))
     : theySealed ? w.theirs(first(seats.who[theirSide]))
     : w.pick;
+  const verdict = landed ? (!landed.win ? w.drawAgain : landed.win === mySide ? w.roundYours : w.roundTo(first(seats.who[landed.win]))) : "";
+  const status = hold ? w.opening : shownOver ? w.bestOf : landed ? verdict : waiting;
+  const happy = !hold && landed && landed.win && landed.win === mySide;
 
-  // A hand for one side: the round just played (shaken, then opened), or the
-  // round being played — this phone's own sealed move shown faded to its
-  // owner only, anyone else's as an envelope.
-  const hand = (side) => {
+  // One player's card. Face down it says where that player is: «?» for
+  // your move, their initial with a green tick once they have picked (the
+  // move itself stays in the envelope). Face up: the hand they played.
+  const name = (user) => (user ? (user === me ? w.You : first(user)) : "—");
+  const initial = (user) => Array.from(name(user))[0]?.toUpperCase() ?? "?";
+  const card = (side) => {
     const user = seats.who[side];
-    // The round just played stays up until someone moves in the next one;
-    // it shakes and opens only when it was played while the post was open.
-    const showLast = last && sealedRound.sealed.length === 0;
-    const fresh = showLast && shown === rounds.length;
-    if (showLast) {
-      const move = side === "A" ? last.a : last.b;
-      const winner = last.win === side;
-      return (
-        <div key={`${side}-${last.k}`} style={{ position: "relative", fontSize: "clamp(44px, 20cqmin, 88px)", lineHeight: 1 }}>
-          {fresh ? (
-            <>
-              <span className="rps-shake" style={{ position: "absolute", inset: 0, display: "flex", justifyContent: "center" }}>✊</span>
-              <span className="rps-reveal" style={{ display: "block", filter: winner || !last.win ? "none" : "grayscale(0.6) opacity(0.6)" }}>{HAND[move]}</span>
-            </>
-          ) : (
-            <span style={{ display: "block", filter: winner || !last.win ? "none" : "grayscale(0.6) opacity(0.6)" }}>{HAND[move]}</span>
-          )}
-        </div>
+    const mine = side === mySide;
+    const up = faceUp ? (side === "A" ? faceUp.a : faceUp.b) : null;
+    const won = landed && landed.win === side;
+    const lost = landed && landed.win && landed.win !== side;
+    // Face down while the round is being turned over: both have picked.
+    const picked = hold ? true : Boolean(user && sealedRound.sealed.includes(user));
+    const myMove = hold ? (side === "A" ? last.a : last.b) : sealedRound.mine;
+    let badge, label;
+    if (mine && !picked) {
+      badge = <span className={`rps-badge${canPick ? " rps-badge--nudge" : ""}`}>?</span>;
+      label = w.yourMove;
+    } else if (!user) {
+      // An empty seat is an invitation — and, to the one already sitting,
+      // the other player being waited for.
+      badge = <span className="rps-badge rps-badge--empty">?</span>;
+      label = mySide ? w.waitChip : w.open;
+    } else {
+      // The tick sits beside the initial, not in it: a person's letter and a
+      // «picked» mark are two things, and the ruler reads them as two.
+      badge = (
+        <span className="rps-mark">
+          <span className={`rps-badge${mine ? "" : " rps-badge--them"}`}>{initial(user)}</span>
+          {picked && <i className="rps-tick">✓</i>}
+        </span>
       );
+      label = picked ? (mine && myMove ? `${HAND[myMove]} ${w.chosen}` : w.chosen) : w.thinking;
     }
-    const sealed = user && sealedRound.sealed.includes(user);
-    const mine = user === me ? sealedRound.mine : undefined;
     return (
-      <div style={{ fontSize: "clamp(44px, 20cqmin, 88px)", lineHeight: 1, opacity: mine ? 0.55 : 1 }}>
-        {mine ? HAND[mine] : sealed ? "✉️" : "❔"}
+      <div key={side} className="rps-side">
+        <div
+          ref={(el) => { refs.current[side] = { ...refs.current[side], hop: el }; }}
+          className={`rps-hop${lost ? " rps-lost" : ""}`}
+          style={{ transform: won ? "scale(1.06)" : lost ? "scale(0.9)" : "none" }}
+        >
+          <div ref={(el) => { refs.current[side] = { ...refs.current[side], flip: el }; }} className="rps-card">
+            {up
+              ? <div className="rps-face rps-back" role="img" aria-label={`${name(user)}: ${HAND[up]}`}>{HAND[up]}</div>
+              : <div className="rps-face rps-front">{badge}<small>{label}</small></div>}
+          </div>
+        </div>
+        <div className="rps-name"><b>{name(user)}</b><span>{shownScore[side]}</span></div>
       </div>
     );
   };
 
-  // A party (§ 5.76): two hands facing each other over «VS», three moves to
-  // pick from in the chat row, the rounds in the full view.
+  // The pilot's red table: a head, two cards, the three hands and a line.
   return (
-    <Scene theme="party">
+    <Scene theme="party" bg="radial-gradient(110% 85% at 50% 0%, #c0284a, #5b0f1f 76%)">
       <style>{CSS}</style>
       <Stack>
         <Text variant="title" truncate>{title}</Text>
         <Fill>
-          <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "space-around", gap: 8 }}>
-            {["A", "B"].map((side) => (
-              <div key={side} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0, flex: "1 1 0" }}>
-                {hand(side)}
-                <Text variant="caption" truncate style={{ maxWidth: "100%" }}>
-                  {seats.who[side] ? (seats.who[side] === me ? w.you : first(seats.who[side])) : "—"} · {score[side]}
-                </Text>
-              </div>
-            ))}
+          <div ref={stageRef} className="rps-stage">
+            <div className="rps-duel">{order.map(card)}</div>
           </div>
         </Fill>
-        {status && <Meta>{status}</Meta>}
-        {canPick ? (
-          <Grid cols={3}>
+        {shownOver ? (
+          <Button onPress={reset}>{w.again}</Button>
+        ) : mySide || !seats.full ? (
+          <div className="rps-picks">
             {MOVES.map((m) => (
-              <Choice
-                key={m}
-                onPress={() => pick(m)}
-                label={
-                  <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%" }}>
-                    <span style={{ fontSize: 26, lineHeight: 1 }}>{HAND[m]}</span>
-                    <span style={{ fontSize: 13 }}>{w.move[m]}</span>
-                  </span>
-                }
-              />
+              <Button key={m} variant="secondary" disabled={!canPick || Boolean(hold)} onPress={() => pick(m)}><span role="img" aria-label={w.move[m]}>{HAND[m]}</span></Button>
             ))}
-          </Grid>
-        ) : over ? (
-          <Row between>
-            <Meta>{w.bestOf}</Meta>
-            <Button onPress={reset}>{w.again}</Button>
-          </Row>
+          </div>
         ) : null}
+        <div ref={statusRef} className={`rps-status${happy ? " rps-status--win" : ""}`} aria-live="polite">{status}</div>
         <Only in="expanded">
           <Meta>{w.history}: {rounds.length ? rounds.map((r) => `${HAND[r.a]}${HAND[r.b]}`).join("  ") : "—"}</Meta>
           {last && <Meta>{w.last(last.k - from + 1, `${first(seats.who.A)} ${HAND[last.a]}`, `${first(seats.who.B)} ${HAND[last.b]}`, last.win ? first(seats.who[last.win]) : w.draw)}</Meta>}

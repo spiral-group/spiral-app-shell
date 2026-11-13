@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useViewport, useExpand, useNow, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { fitCanvas } from "@spiral/play";
-import { Scene, Stack, Fill, Row, Grid, Text, Meta, Button, Choice, Input, List, Square, Swatch, Only } from "@spiral/ui";
+import { fitCanvas, animate, burst } from "@spiral/play";
+import { Scene, Stack, Fill, Row, Text, Meta, Button, Choice, Input, List, Square, Swatch, Only } from "@spiral/ui";
 
 // Things to draw, kept by index: the artist seals a number, so a reader in
 // another language guesses in their own and every phone opens one word.
@@ -69,23 +69,55 @@ const threeWords = () => {
   return [...picked];
 };
 
+// A used blackboard: a slate green with the ghosts of wiped lessons.
+const BOARD = [
+  "radial-gradient(40% 22% at 26% 30%, rgb(255 255 255 / 0.05), transparent)",
+  "radial-gradient(34% 18% at 70% 66%, rgb(255 255 255 / 0.045), transparent)",
+  "radial-gradient(28% 14% at 62% 18%, rgb(255 255 255 / 0.035), transparent)",
+  "linear-gradient(160deg, #2a5246, #1d3d35 60%, #183329)",
+].join(", ");
+
+// Something new arrives: from below, on a spring, before it is first painted.
+const pop = (el) => {
+  if (el) animate(el, [{ transform: "translateY(8px) scale(0.92)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 460, damping: 22 }, fill: "none" });
+};
+// Three words dealt one after another: each holds back a little longer.
+const dealt = (i) => (el) => {
+  if (!el) return;
+  const hold = (i * 70) / (420 + i * 70);
+  animate(el, [{ transform: "translateY(14px)", opacity: 0 }, { transform: "translateY(14px)", opacity: 0, offset: hold, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }, { transform: "none", opacity: 1 }], { duration: 420 + i * 70, easing: "linear", fill: "none" });
+};
+const DEAL = [dealt(0), dealt(1), dealt(2)];
+
 // The chalkboard. A stroke is kept in the board's own 0…1000 and the board is
 // square wherever it is shown, so a circle stays a circle.
-function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label }) {
+function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label, host }) {
   const canvas = useRef(null);
   const live = useRef(null);
+  // Chalk: the line itself, slightly see-through, then a fine broken line
+  // of the board's own green through it — the grain a stick leaves.
   const line = (ctx, w, h, s) => {
     const p = s.p ?? [];
     if (p.length < 2) return;
-    ctx.strokeStyle = CHALK[(s.c ?? 0) % CHALK.length];
-    ctx.lineWidth = Math.max(2.5, w / 80);
+    const width = Math.max(2.5, w / 80);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo((p[0] / 1000) * w, (p[1] / 1000) * h);
     if (p.length === 2) ctx.lineTo((p[0] / 1000) * w + 0.1, (p[1] / 1000) * h);
     for (let i = 2; i < p.length; i += 2) ctx.lineTo((p[i] / 1000) * w, (p[i + 1] / 1000) * h);
+    ctx.globalAlpha = 0.93;
+    ctx.strokeStyle = CHALK[(s.c ?? 0) % CHALK.length];
+    ctx.lineWidth = width;
+    ctx.setLineDash([]);
     ctx.stroke();
+    ctx.globalAlpha = 0.2;
+    ctx.strokeStyle = "#1b3a33";
+    ctx.lineWidth = width * 0.35;
+    ctx.setLineDash([1, 4.5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
   };
   const redraw = () => {
     const el = canvas.current;
@@ -131,9 +163,9 @@ function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label }) {
   };
   return (
     <Square>
-      <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 8, background: "linear-gradient(160deg, #24493f, #1b3a33)", boxShadow: "0 0 0 4px #8a5a2b, 0 3px 0 4px #5f3c1b", overflow: "hidden" }}>
+      <div ref={host} style={{ position: "relative", width: "100%", height: "100%", borderRadius: 8, background: BOARD, boxShadow: "0 0 0 5px #a8713c, 0 0 0 6px #6e4520, 0 5px 0 6px #4f3016, inset 0 0 30px rgb(0 0 0 / 0.35)", overflow: "hidden" }}>
         <canvas ref={canvas} role="img" aria-label={label} onClick={onTouch} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ width: "100%", height: "100%", display: "block", touchAction: pen ? "none" : "auto" }} />
-        {hint && <div style={{ position: "absolute", left: 6, right: 6, bottom: 6, textAlign: "center", pointerEvents: "none" }}><span className="s-chip">{hint}</span></div>}
+        {hint && <div style={{ position: "absolute", left: 6, right: 6, bottom: 8, textAlign: "center", pointerEvents: "none" }}><span ref={pop} className="s-chip" style={{ background: "rgb(10 25 20 / 0.7)", color: "#f8fafc" }}>{hint}</span></div>}
       </div>
     </Square>
   );
@@ -186,10 +218,12 @@ export default function App() {
   // on the button in its place: that one waits a moment, or the next round
   // wipes the board before the room has seen the word.
   const [settling, setSettling] = useState(false);
+  const slate = useRef(null);
   useChanged(done ? `${round}:${done.by ?? ""}` : "", (now) => {
     if (!now) return;
     sound(done?.by ? "win" : "lose");
     haptic(done?.by === me ? "success" : "medium");
+    if (done?.by) burst(slate.current, { from: [0.5, 0.35], colors: [...CHALK, "#ffd84d"], count: 30 });
     setSettling(true);
     setTimeout(() => setSettling(false), 1200);
   });
@@ -299,10 +333,10 @@ export default function App() {
   // Lobby: an empty board and a piece of chalk.
   if (!artist) {
     return (
-      <Scene theme="board">
+      <Scene theme="board" bg="linear-gradient(180deg, #3b2a1f 0%, #2a1d15 100%)">
         <Stack>
           <Text variant="title" truncate style={{ paddingRight: 34 }}>{w.title}</Text>
-          <Chalkboard strokes={[]} label={w.sheet} hint={w.who} />
+          <Chalkboard strokes={[]} label={w.sheet} hint={w.who} host={slate} />
           <Meta truncate>{standings || w.rule}</Meta>
           <Button onPress={take} disabled={!members}>{w.start}</Button>
         </Stack>
@@ -312,17 +346,17 @@ export default function App() {
 
   if (!sealed && !done) {
     return (
-      <Scene theme="board">
+      <Scene theme="board" bg="linear-gradient(180deg, #3b2a1f 0%, #2a1d15 100%)">
         <Stack>
           <Text variant="title" truncate style={{ paddingRight: 34 }}>{iDraw ? w.pick : w.choosing(first(artist))}</Text>
           {iDraw ? (
             <>
-              <Fill><Stack>{options.map((i) => <Choice key={i} label={nameOf(i)} onPress={() => choose(i)} />)}</Stack></Fill>
+              <Fill><Stack>{options.map((i, k) => <div key={i} ref={DEAL[k]}><Choice label={nameOf(i)} onPress={() => choose(i)} /></div>)}</Stack></Fill>
               <Meta truncate>{note || w.onlyYou}</Meta>
             </>
           ) : (
             <>
-              <Chalkboard strokes={[]} label={w.sheet} />
+              <Chalkboard strokes={[]} label={w.sheet} host={slate} />
               {stuck && <Button variant="secondary" onPress={() => next(every((w2) => w2.restarted))}>{w.restart}</Button>}
             </>
           )}
@@ -341,11 +375,11 @@ export default function App() {
       : lastGuess ? w.last(first(lastGuess.by), lastGuess.t) : w.waitDrawing);
 
   return (
-    <Scene theme="board">
+    <Scene theme="board" bg="linear-gradient(180deg, #3b2a1f 0%, #2a1d15 100%)">
       <Stack>
-        <Text variant="title" truncate style={{ paddingRight: 34 }}>{title}</Text>
-        <Chalkboard strokes={strokes} pen={pen} colour={colour} onStroke={addStroke} onTouch={touch} label={w.sheet} hint={touch ? w.open : undefined} />
-        <Meta truncate>{line}</Meta>
+        <Text variant="title" truncate style={{ paddingRight: 34 }}><span key={title} ref={pop} style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom" }}>{title}</span></Text>
+        <Chalkboard strokes={strokes} pen={pen} colour={colour} onStroke={addStroke} onTouch={touch} label={w.sheet} hint={touch ? w.open : undefined} host={slate} />
+        <div key={line} ref={pop} style={{ minWidth: 0 }}><Meta truncate>{line}</Meta></div>
         {done ? (
           <Button key="again" onPress={() => next()} disabled={settling}>{w.again}</Button>
         ) : !iDraw ? (
@@ -359,9 +393,10 @@ export default function App() {
         <Only in="expanded">
           {iDraw && !done && (
             <>
-              <Grid cols={5}>
+              {/* The chalk tray under the board. */}
+              <div style={{ display: "flex", justifyContent: "space-around", alignItems: "center", padding: "0 6px", borderRadius: 8, background: "linear-gradient(180deg, #8a5a2b, #6e4520)", boxShadow: "inset 0 2px 0 rgb(255 255 255 / 0.15), 0 2px 0 #4f3016" }}>
                 {CHALK.map((c, i) => <Swatch key={c} color={c} label={w.paints[i]} picked={colour === i} onPick={() => setColour(i)} />)}
-              </Grid>
+              </div>
               <Row gap={6}>
                 <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" disabled={!strokes.length} onPress={undo}>{w.undo}</Button></div>
                 <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" disabled={!strokes.length} onPress={wipe}>{w.clear}</Button></div>

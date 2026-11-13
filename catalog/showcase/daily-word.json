@@ -1,0 +1,6 @@
+{
+  "by": {
+    "@vasylyna:example.org": { "day": { "d": "@day", "n": 3, "end": true, "ok": true, "run": 2, "was": "@day-1" } },
+    "@svetlana:example.org": { "day": { "d": "@day", "n": 5, "end": false, "ok": false, "run": 0, "was": 0 } }
+  }
+}

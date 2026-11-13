@@ -1,0 +1,7 @@
+{
+  "by": {
+    "@alice:example.org": { "best": 412, "plays": 7 },
+    "@svetlana:example.org": { "best": 365, "plays": 5 },
+    "@vasylyna:example.org": { "best": 208, "plays": 3 }
+  }
+}

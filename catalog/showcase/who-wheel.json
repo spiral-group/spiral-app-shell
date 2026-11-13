@@ -1,0 +1,5 @@
+{
+  "uk": { "chosen": { "userId": "@vasylyna:example.org", "name": "Андрій" }, "spins": 2 },
+  "ru": { "chosen": { "userId": "@vasylyna:example.org", "name": "Андрей" }, "spins": 2 },
+  "en": { "chosen": { "userId": "@vasylyna:example.org", "name": "Andrew" }, "spins": 2 }
+}

@@ -73,3 +73,8 @@ export const fitCanvas = (canvas: HTMLCanvasElement): CanvasRenderingContext2D |
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return ctx;
 };
+
+// The catalogue's motion (question 412): Web Animations with springs, eased
+// turns and confetti, on transform and opacity only. See `motion.ts`.
+export { animate, burst, crossings, EASE, spring } from "./motion";
+export type { AnimateOptions, BurstOptions, SpringOptions } from "./motion";

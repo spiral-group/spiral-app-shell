@@ -1,0 +1,7 @@
+{
+  "by": {
+    "@alice:example.org": { "vote": "karpaty" },
+    "@vasylyna:example.org": { "vote": "karpaty" },
+    "@svetlana:example.org": { "vote": "lviv" }
+  }
+}

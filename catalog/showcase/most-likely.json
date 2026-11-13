@@ -1,0 +1,8 @@
+{
+  "round": 0,
+  "at": 0,
+  "by": {
+    "@alice:example.org": { "vote": { "r": 0, "id": "@svetlana:example.org" } },
+    "@vasylyna:example.org": { "vote": { "r": 0, "id": "@svetlana:example.org" } }
+  }
+}

@@ -24,7 +24,7 @@ public enum SpiralAppShell {
     /// Version of the shell + runtime pair. Bumped when `dist` is rebuilt;
     /// an artifact's `runtime` field is matched against ``runtimeVersion``,
     /// not against this.
-    public static let version = "1.0.3"
+    public static let version = "1.1.0"
 
     /// Runtime contract an artifact declares in its manifest. A post asking
     /// for a version this build does not carry renders as a native "update

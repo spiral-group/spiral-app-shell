@@ -1,0 +1,11 @@
+{
+  "seats": { "w": "@alice:example.org", "b": "@vasylyna:example.org" },
+  "moves": [
+    { "id": "m1", "f": 52, "t": 36, "by": "@alice:example.org" },
+    { "id": "m2", "f": 12, "t": 28, "by": "@vasylyna:example.org" },
+    { "id": "m3", "f": 62, "t": 45, "by": "@alice:example.org" },
+    { "id": "m4", "f": 1, "t": 18, "by": "@vasylyna:example.org" },
+    { "id": "m5", "f": 61, "t": 34, "by": "@alice:example.org" }
+  ],
+  "at": "@now-60000"
+}

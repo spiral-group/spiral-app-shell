@@ -12,13 +12,14 @@ by Caddy at /catalog/ on the homeserver host:
   <id>/app.jsx            the source, as is: what the agent starts from
   <id>/app.js             the same module compiled, once, here (question 374)
   <id>/manifest.json      the manifest TEXT the client packs with app.js
-  <id>/still.jpg          the card at rest (question 376)
+  <id>/still.<lang>.jpg   the card at rest, in uk, ru and en (questions 376, 412)
 
-`index.json` carries the SHA-256 of each item's `app.js` and `still.jpg`
-(`sha256: {module, still}`), taken from the files as written. The pack
-reads every file back against them before it says it is done, the play
-suite checks the module it plays, and the app refuses a module, or drops a
-still, that does not match: a stale file cannot ship as the template's.
+`index.json` carries the SHA-256 of each item's `app.js` and stills
+(`sha256: {module, stills: {uk, ru, en}}`), taken from the files as written.
+The pack reads every file back against them before it says it is done, the
+play suite checks the module it plays, and the app refuses a module, or
+drops a still, that does not match: a stale file cannot ship as the
+template's.
 
 Compiled here because the catalogue is static: every frame that ran a
 template used to load the JSX compiler and run it, for the same output each
@@ -26,14 +27,27 @@ time. The compiled module is not trusted for having been compiled here: the
 frame checks its imports as it checks a source's (`link.ts`), and the same
 check runs below, so a template that would be refused there is not packed.
 
-The still is the template run once in its card's box, light (a scene is the
-same in both themes), with the ruler's sample names — the same for everyone.
-A card shows it at rest; a touch runs the template itself, in the viewer's
-language with the room's people (§ 5.61).
+The still is the template run once per language in its card's box, light (a
+scene is the same in both themes), in Chromium (WebKit headless paints no
+`preserve-3d`), with short made-up names in that language (`ruler.mjs`). It
+starts from the template's showcase state, `catalog/showcase/<id>.json`: the
+post at its most telling moment (a wheel landed on a name, a die resting on
+a six), not its empty start (question 412). The file is a state, or
+`{uk, ru, en}` states when the state holds words; times in it are relative to
+the pack's clock (`"@now-<ms>"`, `"@day"`, `@date+<n>`). `{}` is
+the empty start. The ruler measures the showcase state as it measures
+the start, in every language at the default and the largest text, and a
+template that fails it is not packed (`showcase.mjs`). A card shows the
+still at rest; a touch runs the template itself, in the viewer's language
+with the room's people (§ 5.61).
 
 An item may carry `asks` — {uk, ru, en} — when it needs its owner's words
 before it is a post; the client then starts it with the agent, never
 publishes it as is.
+
+Every item carries `players` and `traits`, and the index a top-level `new`:
+what the catalogue says about a template besides its name (question 412,
+`catalog-facts.mjs`). They are checked before anything is packed.
 
   node --experimental-strip-types scripts/catalog-pack.mjs [--out <dir>]
 */
@@ -45,8 +59,10 @@ import { fileURLToPath } from "node:url";
 import { V1_CAPABILITIES } from "../src/artifact/container.ts";
 import { compileJsx } from "../src/runtime/v1/compile.ts";
 import { initLinker, link } from "../src/runtime/v1/link.ts";
+import { checkFacts } from "./catalog-facts.mjs";
 import { checkSource } from "./check-source.mjs";
 import { openRuler } from "./ruler.mjs";
+import { showcaseFor } from "./showcase.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -55,15 +71,19 @@ const outFlag = args.indexOf("--out");
 const out = outFlag === -1 ? resolve(root, "../matrix-agent-platform/deploy/config/catalog") : resolve(args[outFlag + 1]);
 
 const index = JSON.parse(readFileSync(join(root, "catalog/index.json"), "utf8"));
+// Who a template is for, how it plays, and what is new: closed values the app
+// phrases itself. Refused here, before the ruler opens or a file is written.
+const wrongFacts = checkFacts(index);
+if (wrongFacts.length) {
+  console.error(`catalogue facts refused:\n  ${wrongFacts.join("\n  ")}`);
+  process.exit(1);
+}
 /** The app's languages: the two it is translated into, and the fallback. */
 const LANGUAGES = ["uk", "ru", "en"];
 /** The largest text size a post is measured at; `kit.css` caps it per box. */
 const LARGEST_TEXT = 3;
 const ruler = await openRuler({ rebuild: true });
 await initLinker();
-/** The language a still is drawn in: the app's fallback, read by most of its locales. */
-const STILL_LANGUAGE = "en";
-
 /** Hex SHA-256 of a file's bytes, as the app computes it (CryptoKit). */
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -79,7 +99,11 @@ mkdirSync(out, { recursive: true });
  * link. The same table as the orchestrator's `RUNTIME_LEVELS` (generator.rs);
  * `check-capabilities.mjs` holds them equal.
  */
-export const RUNTIME_LEVELS = [["1.1", ["useSeats", "useLeaderboard", "Leaderboard", "Scene", "useChanged", "useSealed"]]];
+// 1.2 (question 412): the catalogue's motion helpers and useLayoutEffect, first shipped with the redesigned catalogue.
+export const RUNTIME_LEVELS = [
+  ["1.1", ["useSeats", "useLeaderboard", "Leaderboard", "Scene", "useChanged", "useSealed"]],
+  ["1.2", ["animate", "burst", "crossings", "EASE", "spring", "useLayoutEffect"]],
+];
 const importsName = (source, name) =>
   source.split("\n").filter((l) => l.trimStart().startsWith("import")).some((l) => l.split(/[^A-Za-z0-9_]/).includes(name));
 const runtimeFor = (source) => {
@@ -105,6 +129,16 @@ for (const item of index.items) {
       await ruler.textScale(LARGEST_TEXT);
       for (const p of await ruler.measure(source, item.aspect, language)) layout.push({ language: `${language}, largest text`, ...p });
       await ruler.textScale(1);
+      // As its still shows it, as strictly as the start: a still is a
+      // promise of what the post looks like, and a state that breaks the
+      // post breaks it in any room that reaches it.
+      const shown = showcaseFor(item.id, language, Date.now());
+      if (shown) {
+        for (const p of await ruler.measure(source, item.aspect, language, shown)) layout.push({ language: `${language}, showcase`, ...p });
+        await ruler.textScale(LARGEST_TEXT);
+        for (const p of await ruler.measure(source, item.aspect, language, shown)) layout.push({ language: `${language}, showcase, largest text`, ...p });
+        await ruler.textScale(1);
+      }
     }
   }
   // Compiled once, and linked as the frame will link it: an import the
@@ -142,8 +176,16 @@ for (const item of index.items) {
   writeFileSync(join(dir, "app.jsx"), source);
   writeFileSync(join(dir, "app.js"), compiled);
   writeFileSync(join(dir, "manifest.json"), manifest);
-  await ruler.still(source, join(dir, "still.jpg"), { language: STILL_LANGUAGE });
-  const digests = { module: sha256(join(dir, "app.js")), still: sha256(join(dir, "still.jpg")) };
+  // One still per language (question 412): the post's own words follow the
+  // reader's, and so does its picture.
+  const stills = {};
+  const stillDigests = {};
+  for (const language of LANGUAGES) {
+    stills[language] = `${item.id}/still.${language}.jpg`;
+    await ruler.still(source, join(out, stills[language]), { language, state: showcaseFor(item.id, language, Date.now()) });
+    stillDigests[language] = sha256(join(out, stills[language]));
+  }
+  const digests = { module: sha256(join(dir, "app.js")), stills: stillDigests };
   packed.push({
     id: item.id,
     // The base text is Ukrainian; `titles`/`descriptions` carry the other
@@ -153,11 +195,15 @@ for (const item of index.items) {
     description: item.description,
     descriptions: item.descriptions ?? {},
     aspect: item.aspect,
+    // Who it is for and how it plays (catalog-facts.mjs): the post page's
+    // facts, phrased by the app. An app that does not know them skips them.
+    players: item.players,
+    traits: item.traits,
     source: `${item.id}/app.jsx`,
     // What the client publishes and runs: compiled, with the manifest above.
     module: `${item.id}/app.js`,
     manifest: `${item.id}/manifest.json`,
-    still: `${item.id}/still.jpg`,
+    stills,
     // Of the files above, as written: the app checks what it fetches.
     sha256: digests,
     // A template that is only a shape until it is filled (a poll's question)
@@ -179,13 +225,19 @@ if (failures.length) {
 const sections = index.sections
   .map((s) => ({ ...s, items: s.items.filter((id) => packed.some((p) => p.id === id)) }))
   .filter((s) => s.items.length > 0);
-writeFileSync(join(out, "index.json"), JSON.stringify({ version: index.version, runtime: index.runtime, sections, items: packed }, null, 2));
+// What is new, in order: the first is the catalogue's «Нове» card. Only what
+// was packed, as the sections.
+const fresh = (index.new ?? []).filter((id) => packed.some((p) => p.id === id));
+writeFileSync(join(out, "index.json"), JSON.stringify({ version: index.version, runtime: index.runtime, new: fresh, sections, items: packed }, null, 2));
 // Read back, as a server will serve it: every module and still the index
 // names is the file it describes, and the module is this source compiled.
 const stale = [];
 for (const item of JSON.parse(readFileSync(join(out, "index.json"), "utf8")).items) {
   if (sha256(join(out, item.module)) !== item.sha256.module) stale.push(`${item.module}: not the module the index describes`);
-  if (sha256(join(out, item.still)) !== item.sha256.still) stale.push(`${item.still}: not the still the index describes`);
+  for (const language of LANGUAGES) {
+    const still = item.stills?.[language];
+    if (!still || sha256(join(out, still)) !== item.sha256.stills?.[language]) stale.push(`${item.id}: ${language} still is not the one the index describes`);
+  }
   if (readFileSync(join(out, item.module), "utf8") !== compileJsx(readFileSync(join(out, item.source), "utf8"), "app.jsx")) stale.push(`${item.module}: not ${item.source} compiled`);
 }
 if (stale.length) {

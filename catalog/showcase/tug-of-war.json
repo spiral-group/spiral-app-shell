@@ -1,0 +1,10 @@
+{
+  "joined": ["@alice:example.org", "@vasylyna:example.org", "@svetlana:example.org"],
+  "by": {
+    "@alice:example.org": { "team": "L" },
+    "@vasylyna:example.org": { "team": "R" },
+    "@svetlana:example.org": { "team": "L" }
+  },
+  "round": 0,
+  "pulls": { "0": { "@alice:example.org": 31, "@svetlana:example.org": 27, "@vasylyna:example.org": 23 } }
+}

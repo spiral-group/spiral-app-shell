@@ -1,0 +1,7 @@
+{
+  "by": {
+    "@alice:example.org": { "rsvp": "yes" },
+    "@vasylyna:example.org": { "rsvp": "yes" },
+    "@svetlana:example.org": { "rsvp": "maybe" }
+  }
+}

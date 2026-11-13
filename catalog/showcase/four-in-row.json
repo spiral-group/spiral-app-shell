@@ -1,0 +1,49 @@
+{
+  "seats": {
+    "R": "@alice:example.org",
+    "Y": "@vasylyna:example.org"
+  },
+  "moves": [
+    {
+      "id": "m1",
+      "c": 3,
+      "by": "@alice:example.org"
+    },
+    {
+      "id": "m2",
+      "c": 3,
+      "by": "@vasylyna:example.org"
+    },
+    {
+      "id": "m3",
+      "c": 2,
+      "by": "@alice:example.org"
+    },
+    {
+      "id": "m4",
+      "c": 4,
+      "by": "@vasylyna:example.org"
+    },
+    {
+      "id": "m5",
+      "c": 4,
+      "by": "@alice:example.org"
+    },
+    {
+      "id": "m6",
+      "c": 2,
+      "by": "@vasylyna:example.org"
+    },
+    {
+      "id": "m7",
+      "c": 5,
+      "by": "@alice:example.org"
+    },
+    {
+      "id": "m8",
+      "c": 5,
+      "by": "@vasylyna:example.org"
+    }
+  ],
+  "at": "@now-60000"
+}

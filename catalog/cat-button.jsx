@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Text, Meta } from "@spiral/ui";
+import { Scene, Text } from "@spiral/ui";
 
 const PLAY_MS = 2600; // one chapter; the button waits for it to end
 
@@ -34,6 +34,12 @@ const CHAPTERS = ["fright", "confetti", "dark", "fish", "leap"];
 const SOUND = { fright: "lose", confetti: "win", dark: "tick", fish: "pick", leap: "pop" };
 
 const CSS = `
+.cb { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(4px, 1.6cqi, 8px); }
+.cb-head { display: flex; align-items: center; padding-right: 34px; min-width: 0; }
+.cb-head .s-text { padding: 2px 12px; border-radius: 999px; background: rgb(255 251 235 / 0.85); box-shadow: 0 2px 0 rgb(124 45 18 / 0.25); }
+.cb-say { justify-self: center; max-width: 100%; padding: 4px 12px; border-radius: 999px; background: rgb(0 0 0 / 0.35); color: #fff7ed; font-size: clamp(11px, 3.6cqi, 14px); font-weight: 650; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes cb-hum { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.8; } }
+.cb-hum { animation: cb-hum 1.8s ease-in-out infinite; }
 .cb svg g, .cb svg path, .cb svg ellipse, .cb svg rect, .cb svg circle, .cb svg text { transform-box: fill-box; }
 @keyframes cb-tail { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
 @keyframes cb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
@@ -56,12 +62,19 @@ const CSS = `
 .cb-leap { animation: cb-leap ${PLAY_MS}ms ease-in-out both; }
 .cb-squash { transform-origin: 50% 100%; animation: cb-squash ${PLAY_MS}ms ease-in-out both; }
 .cb-press { transform-origin: 50% 100%; animation: cb-press 0.5s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .cb-tail, .cb-blink { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cb-tail, .cb-blink, .cb-hum { animation: none; } }
 `;
 
 const INK = "#1c1917";
-const FUR = "#44403c";
-const BELLY = "#a8a29e";
+const FUR = "#f59e0b";
+const BELLY = "#fef3c7";
+const STRIPE = "#b45309";
+
+// Question 412: a living room at night. Dusky striped wallpaper (the ruler reads
+// the sign's CSS colour against it, while its red is painted on a white plate), a window with the
+// moon, a rug; a ginger tabby beside a glossy arcade button on a hazard-
+// striped pedestal. Each press plays the next chapter on every phone.
+const ROOM = "radial-gradient(70% 55% at 30% 20%, rgb(254 243 199 / 0.16), transparent 70%), linear-gradient(180deg, transparent 72%, #7c2d12 72%, #9a3412 100%), repeating-linear-gradient(90deg, #3f2e57 0 14px, #47345f 14px 28px)";
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
@@ -120,6 +133,7 @@ export default function App() {
     <g className={chapter === "fright" ? "cb-jump" : chapter === "leap" ? "cb-leap" : undefined} key={playing?.n ?? "idle"}>
       <path className="cb-tail" d="M46 128 C22 130 12 104 24 92 C30 86 38 92 32 98 C24 106 28 120 48 119 Z" fill={FUR} stroke={INK} strokeWidth="1.5" />
       <ellipse cx="72" cy="116" rx="28" ry="25" fill={FUR} stroke={INK} strokeWidth="1.5" />
+      <path d="M54 104 q8 3 9 12 M90 102 q-7 4 -8 13 M58 126 q6 1 8 8" stroke={STRIPE} strokeWidth="3" fill="none" strokeLinecap="round" />
       <ellipse cx="75" cy="122" rx="13" ry="16" fill={BELLY} />
       <ellipse cx="63" cy="139" rx="8" ry="4.5" fill={FUR} stroke={INK} strokeWidth="1.5" />
       <ellipse cx="85" cy="139" rx="8" ry="4.5" fill={FUR} stroke={INK} strokeWidth="1.5" />
@@ -128,6 +142,8 @@ export default function App() {
       <path d="M60 59 L60 49 L68 56 Z" fill="#f9a8d4" />
       <path d="M96 59 L96 49 L88 56 Z" fill="#f9a8d4" />
       <circle cx="78" cy="75" r="24" fill={FUR} stroke={INK} strokeWidth="1.5" />
+      <path d="M78 52 v8 M70 54 l2 7 M86 54 l-2 7" stroke={STRIPE} strokeWidth="2.6" fill="none" strokeLinecap="round" />
+      <path d="M55 72 h6 M56 79 h5 M101 72 h-6 M100 79 h-5" stroke={STRIPE} strokeWidth="2.2" strokeLinecap="round" />
       <ellipse cx="78" cy="88" rx="12" ry="8" fill={BELLY} />
       {eyes}
       <path d="M75 84 L81 84 L78 87.5 Z" fill="#f472b6" stroke={INK} strokeWidth="0.8" strokeLinejoin="round" />
@@ -147,22 +163,32 @@ export default function App() {
   );
 
   return (
-    <Scene theme="poster">
+    <Scene theme="poster" bg={ROOM}>
       <style>{CSS}</style>
-      <Stack>
-        <Text variant="title" truncate>{w.title}</Text>
-        <Fill>
-          <div className="cb" style={{ position: "relative", height: "100%" }}>
+      <div className="cb">
+        <div className="cb-head"><Text variant="title" truncate>{w.title}</Text></div>
+        <div style={{ position: "relative", minHeight: 0 }}>
             <svg viewBox="0 0 200 150" preserveAspectRatio="xMidYMax meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
-              <line x1="-200" y1="143" x2="400" y2="143" stroke={INK} strokeWidth="1.6" />
-              <rect x="128" y="98" width="44" height="45" rx="3" fill="#e7e5e4" stroke={INK} strokeWidth="1.5" />
-              <rect x="124" y="91" width="52" height="8" rx="2" fill="#a8a29e" stroke={INK} strokeWidth="1.5" />
+              <g aria-hidden="true">
+                <rect x="10" y="6" width="54" height="40" rx="3" fill="#1e1b4b" stroke="#7c2d12" strokeWidth="3" />
+                <circle cx="50" cy="18" r="6" fill="#fef9c3" />
+                <circle cx="22" cy="14" r="1" fill="#ffffff" /><circle cx="34" cy="30" r="0.8" fill="#ffffff" /><circle cx="18" cy="36" r="0.9" fill="#ffffff" />
+                <path d="M37 6 v40 M10 26 h54" stroke="#7c2d12" strokeWidth="2" />
+                <rect x="160" y="10" width="26" height="20" rx="2" fill="#fff7ed" stroke="#92400e" strokeWidth="2.5" />
+                <path d="M164 26 l6 -8 l5 5 l4 -4 l4 7 z" fill="#16a34a" />
+                <ellipse cx="96" cy="146" rx="96" ry="9" fill="#b91c1c" opacity="0.55" />
+                <ellipse cx="96" cy="146" rx="80" ry="6" fill="none" stroke="#fde68a" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.7" />
+              </g>
+              <rect x="128" y="98" width="44" height="45" rx="3" fill="#facc15" stroke={INK} strokeWidth="1.5" />
+              <path d="M128 104 l8 -6 h8 l-16 12 z M128 120 l22 -22 h8 l-30 30 z M128 136 l38 -38 h6 v2 l-44 44 z M142 143 l30 -30 v8 l-22 22 z M158 143 l14 -14 v8 l-6 6 z" fill={INK} opacity="0.85" />
+              <rect x="124" y="91" width="52" height="8" rx="2" fill="#57534e" stroke={INK} strokeWidth="1.5" />
+              <ellipse className="cb-hum" cx="150" cy="84" rx="20" ry="12" fill="#f87171" opacity="0.5" style={{ filter: "blur(4px)" }} />
               <g key={`dome-${playing?.n ?? 0}`} className={chapter === "leap" ? "cb-squash" : playing ? "cb-press" : undefined}>
                 <path d="M135 91 Q135 72 150 72 Q165 72 165 91 Z" fill="#dc2626" stroke={INK} strokeWidth="1.5" />
                 <path d="M141 81 Q144 76 150 75.5" stroke="#fca5a5" strokeWidth="2.6" fill="none" strokeLinecap="round" />
               </g>
               <rect x="129" y="106" width="42" height="17" rx="2" fill="#ffffff" stroke={INK} strokeWidth="1.2" />
-              <text x="150" y="118" textAnchor="middle" fontSize="9.5" fill="#b91c1c" style={{ fontFamily: "var(--s-font-display)", letterSpacing: "0.02em" }}>{w.sign}</text>
+              <text x="150" y="118" textAnchor="middle" fontSize="9.5" fill="#b91c1c" style={{ fontFamily: "var(--s-font-display)", letterSpacing: "0.02em", color: "#ffffff" }}>{w.sign}</text>
               {cat}
               {chapter === "fright" && <text key={`bang-${playing.n}`} className="cb-pop" x="104" y="44" fontSize="22" fill="#dc2626" style={{ fontFamily: "var(--s-font-display)" }}>!</text>}
               {chapter === "confetti" && Array.from({ length: 16 }, (_, i) => {
@@ -195,10 +221,9 @@ export default function App() {
               )}
               <rect x="118" y="62" width="66" height="84" fill="transparent" role="button" aria-label={w.sign} onClick={press} />
             </svg>
-          </div>
-        </Fill>
-        <Meta>{status}</Meta>
-      </Stack>
+        </div>
+        <div className="cb-say">{status}</div>
+      </div>
     </Scene>
   );
 }

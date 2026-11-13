@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Text, Button, Row, Stack, Board, Meta, accent, Only } from "@spiral/ui";
+import { Scene, Text, Button, Row, Stack, Board, Meta, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 
@@ -9,6 +10,7 @@ const WORDS = {
   uk: {
     cell: (n, m) => `Клітинка ${n}${m ? `: ${m}` : ""}`,
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, m) => `Ходить ${n} (${m})`, plays: (n, m) => `${n} грає за ${m}`, You: "Ви",
     title: "Хрестики-нулики",
     turn: (m) => `Хід ${m}`,
     seat: "місце вільне",
@@ -26,6 +28,7 @@ const WORDS = {
   ru: {
     cell: (n, m) => `Клетка ${n}${m ? `: ${m}` : ""}`,
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, m) => `Ходит ${n} (${m})`, plays: (n, m) => `${n} играет за ${m}`, You: "Вы",
     title: "Крестики-нолики",
     turn: (m) => `Ход ${m}`,
     seat: "место свободно",
@@ -43,6 +46,7 @@ const WORDS = {
   en: {
     cell: (n, m) => `Square ${n}${m ? `: ${m}` : ""}`,
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, m) => `${n} to move (${m})`, plays: (n, m) => `${n} plays ${m}`, You: "You",
     title: "Tic-tac-toe",
     turn: (m) => `${m} to move`,
     seat: "seat open",
@@ -75,6 +79,69 @@ const winnerOf = (cells) => {
   }
   return null;
 };
+
+
+// The look: a page of a squared school notebook — a light grid, a red
+// margin, a little grain and a soft shadow at its edges. The # is drawn in
+// ink, four slightly uneven strokes that draw themselves once; an X is two
+// strokes of blue ballpoint, an O one red loop left a little open; the
+// winner is struck through with the pen.
+const X_INK = "#1d4ed8";
+const O_INK = "#c81e1e";
+const PAPER = [
+  "radial-gradient(120% 90% at 50% 40%, transparent 60%, rgb(120 96 50 / 0.12))",
+  "linear-gradient(90deg, transparent 22px, rgb(239 68 68 / 0.55) 22px 23.5px, transparent 23.5px)",
+  "repeating-linear-gradient(0deg, rgb(59 130 246 / 0.14) 0 1px, transparent 1px 17px)",
+  "repeating-linear-gradient(90deg, rgb(59 130 246 / 0.14) 0 1px, transparent 1px 17px)",
+  "radial-gradient(circle at 20% 30%, rgb(120 96 50 / 0.035) 0 1px, transparent 1.5px) 0 0 / 7px 9px",
+  "#fffdf5",
+].join(", ");
+// The # in ink: four strokes on a 300 × 300 page, none quite straight.
+const GRID = [
+  "M101 8 C 98 70, 104 150, 99 214 S 102 276, 100 292",
+  "M199 10 C 203 80, 196 150, 201 220 S 197 278, 200 290",
+  "M8 99 C 70 103, 150 96, 220 101 S 280 98, 292 102",
+  "M10 201 C 80 197, 150 204, 222 199 S 279 203, 290 200",
+];
+const X_STROKES = ["M24 22 C 40 40, 58 60, 78 80", "M77 21 C 60 40, 42 60, 22 79"];
+const O_LOOP = "M53 19 C 74 19, 83 35, 82 51 C 81 70, 66 82, 49 81 C 30 80, 18 67, 19 49 C 20 31, 33 20, 47 21";
+const BOARD = { position: "relative", overflow: "visible", margin: 4 };
+const CSS = `
+.ttt-cell { position: relative; cursor: pointer; overflow: visible !important; }
+.ttt-cell--idle { cursor: default; }
+.ttt-ink { position: absolute; left: 0; top: 0; width: calc(3 * 100%); height: calc(3 * 100%); overflow: visible; pointer-events: none; z-index: 2; }
+.ttt-cell:first-child { z-index: 2; }
+.ttt-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ttt-grid path { stroke: #1f2a44; stroke-width: 3.2; opacity: 0.88; animation: ttt-draw 0.32s var(--s-ease-out) both; }
+.ttt-grid path:nth-child(2) { animation-delay: 0.11s; }
+.ttt-grid path:nth-child(3) { animation-delay: 0.22s; }
+.ttt-grid path:nth-child(4) { animation-delay: 0.33s; }
+@keyframes ttt-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ttt-mark { width: 82%; height: 82%; overflow: visible; }
+.ttt-mark path { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.ttt-strike { stroke: #1f2a44; stroke-width: 5; opacity: 0.85; }
+.ttt-foot { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.ttt-chip { flex: 0 1 auto; min-width: 0; max-width: 38%; overflow: hidden; display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; font-family: var(--s-font-display); font-size: clamp(15px, 5cqmin, 19px); color: #1e293b; opacity: 0.6; transition: opacity 0.3s var(--s-ease-out); }
+.ttt-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.ttt-chip strong { flex: none; font-weight: 700; color: var(--ink); font-size: 1.2em; }
+.ttt-chip--on { opacity: 1; background: linear-gradient(transparent 55%, rgb(250 204 21 / 0.5) 55% 90%, transparent 90%); }
+.ttt-chip--won { opacity: 1; background: linear-gradient(transparent 50%, rgb(74 222 128 / 0.55) 50% 92%, transparent 92%); }
+.ttt-chip--wait { opacity: 0.75; border: 1.5px dashed rgb(30 41 59 / 0.35); border-radius: 999px; padding: 2px 12px; animation: ttt-wait 1.8s var(--s-ease-in-out) infinite alternate; }
+@keyframes ttt-wait { from { opacity: 0.4; } to { opacity: 0.85; } }
+.ttt-foot .s-button { flex: 1 1 0; min-width: 0; max-width: 62%; padding: 0 7px; font-size: clamp(12px, 4cqmin, 15px); }
+.ttt-mid:empty { display: none; }
+.ttt-chip + .ttt-mid:empty + .s-button { flex: 0 1 auto; }
+.ttt-mid { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; text-align: center; }
+.ttt-foot .ttt-mid .s-button { white-space: nowrap; flex: none; max-width: none; }
+/* «New game» written in pen: blue ink underlined by hand, not a blue pill. */
+.ttt-mid .s-button.s-button--primary { background: transparent; color: ${X_INK}; font-family: var(--s-font-display); font-size: clamp(16px, 5.4cqmin, 20px); font-weight: 400; padding: 0 6px; text-decoration: underline wavy rgb(29 78 216 / 0.55); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.ttt-mid .s-button.s-button--primary:active { background: rgb(29 78 216 / 0.08); }
+.ttt-mid .s-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; line-height: 1.2; font-size: clamp(11px, 3.7cqmin, 14px); }
+@media (prefers-reduced-motion: reduce) { .ttt-chip { transition: none; } .ttt-chip--wait, .ttt-grid path { animation: none; } }
+`;
+// A stroke of ink, written: from nothing to its end along its own length.
+const write = (path, duration, delay = 0) => animate(path, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration, delay, easing: EASE.out });
+
 
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
@@ -193,23 +260,41 @@ export default function App() {
   const seatOpen = !players.X || !players.O;
   const mine = !over && myMark === turn;
 
-  // A move that lands while the post is open: the mark pops in, and whoever
-  // did not make it hears it; the end is heard on both phones.
-  const [popAt, setPopAt] = useState(-1);
+  // A move that lands while the post is open: the mark is drawn in, and
+  // whoever did not make it hears it; a win strikes the line through and
+  // throws confetti, on every phone that watched it happen.
+  const boardRef = { get current() { return document.querySelector(".s-board"); } };
+  // A mark placed while the post is open is written in: an X stroke by
+  // stroke, an O in one loop; whoever did not make it hears it. A win is
+  // struck through with the pen, then a little confetti.
   useChanged(filled, (n, before) => {
     if (n <= before) return;
-    setPopAt(last);
+    const strokes = boardRef.current?.querySelectorAll(".ttt-cell")[last]?.querySelectorAll(".ttt-mark path") ?? [];
+    strokes.forEach((p, k) => write(p, strokes.length > 1 ? 250 : 380, k * 250));
     if (cells[last] !== myMark && myMark) { sound("tap"); haptic("light"); }
   });
   useChanged(win ? win.mark : draw ? "draw" : "", (now) => {
-    if (!now || !myMark) return;
+    if (!now) return;
+    if (win) {
+      write(boardRef.current?.querySelector(".ttt-strike"), 420, 520);
+      setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.5], count: 16, colors: [X_INK, O_INK, "#facc15", "#22c55e"] }), 950);
+    }
+    if (!myMark) return;
     sound(now === myMark ? "win" : now === "draw" ? "pop" : "lose");
     haptic(now === myMark ? "success" : "light");
   });
 
+  // The head: the game's name before anyone sits; «waiting» to the one who
+  // sat, who plays which mark to the rest; then whose move — a name.
+  const firstOf = (id) => (id === me ? w.You : nameOf(id)?.split(" ")[0]);
+  const alone = Boolean(players.X) !== Boolean(players.O);
   const title = win ? w.won(win.mark, nameOf(players[win.mark]))
     : draw ? w.draw
-    : `${w.turn(turn)} · ${players[turn] ? nameOf(players[turn]) : w.seat}`;
+    : !players.X && !players.O ? w.title
+    : players[turn] === me ? w.yourMove
+    : alone ? (myMark ? w.waiting : w.plays(firstOf(players.X ?? players.O), players.X ? "X" : "O"))
+    : myMark ? w.movesN(firstOf(players[turn]))
+    : w.movesAs(firstOf(players[turn]), turn);
 
   const place = (i) => {
     if (over || cells[i]) return;
@@ -254,13 +339,42 @@ export default function App() {
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
-  // A notebook page: the grid drawn in ink between the cells, the marks in
-  // marker — X in the scene's blue, O in its red — and a winning line gone
-  // over with a highlighter (§ 5.76); the last mark faintly shaded, so a
-  // player coming back sees what was played.
-  const INK = "#334155";
+  // The pen's strike through the winning three, on the 300 × 300 page.
+  const strike = (() => {
+    if (!win) return null;
+    const [a, , c] = win.line;
+    const at = (k) => [(k % 3) * 100 + 50, Math.floor(k / 3) * 100 + 50];
+    const [ax, ay] = at(a), [cx, cy] = at(c);
+    const dx = cx - ax, dy = cy - ay, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+    const sx = ax - ux * 32, sy = ay - uy * 32, ex = cx + ux * 32, ey = cy + uy * 32;
+    return `M${sx} ${sy} Q ${(sx + ex) / 2 - uy * 7} ${(sy + ey) / 2 + ux * 7}, ${ex} ${ey}`;
+  })();
+  const sit = (mark) => {
+    const other = players[mark === "X" ? "O" : "X"];
+    const name = members?.find((m) => m.userId === me)?.displayName ?? "";
+    seats.sit(mark, summary({ line: every((w) => w.plays(name.split(" ")[0], mark)), ...(other && other !== me ? { mention: [other] } : {}) }));
+    sound("tap");
+    haptic("light");
+  };
+  // A player's name with their mark; an empty seat is an invitation — a
+  // button to take it, or a quiet «waiting» to the one already sitting.
+  const seat = (mark) => {
+    if (!players[mark]) {
+      return myMark || !me
+        ? <span key={mark} className="ttt-chip ttt-chip--wait"><b>{w.waitChip}</b></span>
+        : <Button key={mark} variant="secondary" onPress={() => sit(mark)}>{w.take(mark)}</Button>;
+    }
+    return (
+      <span key={mark} className={`ttt-chip${win?.mark === mark ? " ttt-chip--won" : !over && !alone && turn === mark ? " ttt-chip--on" : ""}`} style={{ "--ink": mark === "X" ? X_INK : O_INK }}>
+        <strong>{mark}</strong>
+        <b>{firstOf(players[mark])}</b>
+      </span>
+    );
+  };
+  const inviting = !over && seatOpen && !myMark;
   return (
-    <Scene theme="paper">
+    <Scene theme="paper" bg={PAPER} style={{ boxShadow: "inset 0 0 22px rgb(120 96 50 / 0.18)" }}>
+      <style>{CSS}</style>
       <Stack>
         <Row between>
           <div style={{ minWidth: 0, flex: "1 1 auto" }}>
@@ -268,43 +382,43 @@ export default function App() {
           </div>
           {game > 0 && <Meta>{w.round(game + 1)}</Meta>}
         </Row>
-        <Board cols={3}>
-          {cells.map((c, i) => {
-            const onLine = win?.line.includes(i);
-            return (
-              <div
-                key={i}
-                role="button"
-                aria-label={w.cell(i + 1, c)}
-                onClick={() => place(i)}
-                style={{
-                  borderRight: i % 3 < 2 ? `3px solid ${INK}` : "none",
-                  borderBottom: i < 6 ? `3px solid ${INK}` : "none",
-                  background: onLine ? "rgb(253 224 71 / 0.55)" : i === last && !over ? "rgb(100 116 139 / 0.14)" : "transparent",
-                  cursor: "pointer",
-                }}
-              >
-                {c && (
-                  <span
-                    key={popAt === i ? `pop-${filled}` : "still"}
-                    className={popAt === i ? "s-pop" : undefined}
-                    style={{ fontFamily: "\"Marker Felt\", Noteworthy, ui-rounded, sans-serif", fontWeight: 700, color: c === "X" ? accent(0) : accent(1) }}
-                  >
-                    {c}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+        <Board cols={3} style={BOARD}>
+          {cells.map((c, i) => (
+            <div
+              key={i}
+              role="button"
+              aria-label={w.cell(i + 1, c)}
+              onClick={() => place(i)}
+              className={`ttt-cell${c || over ? " ttt-cell--idle" : ""}`}
+            >
+              {c === "X" && (
+                <svg viewBox="0 0 100 100" className="ttt-mark" aria-hidden="true">
+                  {X_STROKES.map((d) => <path key={d} d={d} pathLength="1" strokeDasharray="1" style={{ stroke: X_INK }} />)}
+                </svg>
+              )}
+              {c === "O" && (
+                <svg viewBox="0 0 100 100" className="ttt-mark" aria-hidden="true">
+                  <path d={O_LOOP} pathLength="1" strokeDasharray="1" style={{ stroke: O_INK }} />
+                </svg>
+              )}
+              {/* The page's ink — the # and the strike — drawn from the first
+                  square over all nine, so the board holds its nine cells only. */}
+              {i === 0 && (
+                <svg viewBox="0 0 300 300" className="ttt-ink" aria-hidden="true">
+                  <g className="ttt-grid">{GRID.map((d) => <path key={d} d={d} pathLength="1" strokeDasharray="1" />)}</g>
+                  {strike && <path className="ttt-strike" d={strike} pathLength="1" strokeDasharray="1" />}
+                </svg>
+              )}
+            </div>
+          ))}
         </Board>
-        <Row between>
-          <Meta>
-            {myMark ? w.mine(myMark) : seatOpen ? w.take(players.X ? "O" : "X") : w.watch}
-          </Meta>
-          {over
-            ? <Button onPress={reset}>{w.newGame}</Button>
-            : <Meta>X · {nameOf(players.X) ?? "—"} &nbsp; O · {nameOf(players.O) ?? "—"}</Meta>}
-        </Row>
+        <div className="ttt-foot">
+          {seat("X")}
+          <div className="ttt-mid">
+            {over ? <Button onPress={reset}>{w.newGame}</Button> : !inviting && seats.full && !myMark ? <Meta>{w.watch}</Meta> : null}
+          </div>
+          {seat("O")}
+        </div>
         <Only in="expanded">
           <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
           <SeatTools w={w} seats={seats} members={members} free={!players.X ? "X" : !players.O ? "O" : undefined} live={filled > 0 && !over} onLeave={clear} />

@@ -1,0 +1,8 @@
+{
+  "by": {
+    "@vasylyna:example.org": { "fish": { "kind": 0, "at": "@now-7200000" } },
+    "@svetlana:example.org": { "fish": { "kind": 0, "at": "@now-5400000" } },
+    "@alice:example.org": { "fish": { "kind": 0, "at": "@now-3600000" } }
+  },
+  "fedAt": "@now-1200000"
+}

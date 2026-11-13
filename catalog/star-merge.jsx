@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useLeaderboard, useViewport, useExpand, useSound, useHaptic } from "@spiral/sdk";
+import { animate, burst } from "@spiral/play";
 import { Scene, Stack, Row, Text, Meta, Button, Square, Leaderboard, Only } from "@spiral/ui";
 
 const N = 4;
@@ -12,33 +13,35 @@ const WORDS = {
   uk: {
     title: "Зоряне злиття", mass: "Маса", best: "Рекорд", hint: "Зсувайте однакове — воно зліпиться", play: "Грати", goal: "Мета: запалити зорю", lit: "Зоря горить! Грайте далі", over: "Місця в космосі більше немає", again: "Новий космос",
     bodies: ["пил", "камінь", "супутник", "крижаний світ", "живий світ", "світ із кільцями", "гігант", "зоря", "нова", "галактика"],
-    move: { up: "Вгору", down: "Вниз", left: "Ліворуч", right: "Праворуч" }, board: (cells) => `Космос: ${cells}`, none: "порожньо", leader: (n, s) => `Лідер чату: ${n} · ${s}`, ladder: "Від пилу до зорі",
+    move: { up: "Вгору", down: "Вниз", left: "Ліворуч", right: "Праворуч" }, board: (cells) => `Космос: ${cells}`, none: "порожньо", leader: (n, s) => `Лідер чату: ${n} · ${s}`, ladder: "Від пилу до зорі", record: "Новий рекорд!", gained: (n) => `Маса ${n}`,
   },
   ru: {
     title: "Звёздное слияние", mass: "Масса", best: "Рекорд", hint: "Сдвигайте одинаковое — оно слепится", play: "Играть", goal: "Цель: зажечь звезду", lit: "Звезда горит! Играйте дальше", over: "Места в космосе больше нет", again: "Новый космос",
     bodies: ["пыль", "камень", "спутник", "ледяной мир", "живой мир", "мир с кольцами", "гигант", "звезда", "новая", "галактика"],
-    move: { up: "Вверх", down: "Вниз", left: "Влево", right: "Вправо" }, board: (cells) => `Космос: ${cells}`, none: "пусто", leader: (n, s) => `Лидер чата: ${n} · ${s}`, ladder: "От пыли до звезды",
+    move: { up: "Вверх", down: "Вниз", left: "Влево", right: "Вправо" }, board: (cells) => `Космос: ${cells}`, none: "пусто", leader: (n, s) => `Лидер чата: ${n} · ${s}`, ladder: "От пыли до звезды", record: "Новый рекорд!", gained: (n) => `Масса ${n}`,
   },
   en: {
     title: "Star merge", mass: "Mass", best: "Best", hint: "Slide alike together and they stick", play: "Play", goal: "Goal: light a star", lit: "The star is lit! Keep going", over: "No room left in space", again: "New space",
     bodies: ["dust", "rock", "moon", "ice world", "living world", "ringed world", "giant", "star", "nova", "galaxy"],
-    move: { up: "Up", down: "Down", left: "Left", right: "Right" }, board: (cells) => `Space: ${cells}`, none: "empty", leader: (n, s) => `Chat's best: ${n} · ${s}`, ladder: "From dust to a star",
+    move: { up: "Up", down: "Down", left: "Left", right: "Right" }, board: (cells) => `Space: ${cells}`, none: "empty", leader: (n, s) => `Chat's best: ${n} · ${s}`, ladder: "From dust to a star", record: "New record!", gained: (n) => `Mass ${n}`,
   },
 };
 
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
 
-// Each body: how much of its place it fills, and what it is made of.
+// Each body: how much of its place it fills, what it is made of, and its
+// shape — dust is a few grains, a rock is lumpy, a world has its seas.
+const crater = (x, y, r, c = "rgb(0 0 0 / 0.22)") => `radial-gradient(circle at ${x}% ${y}%, ${c} 0 ${r}%, transparent ${r + 2}%)`;
 const BODIES = [
-  { size: 30, paint: "radial-gradient(circle at 35% 30%, #e2e8f0, #64748b)" },
-  { size: 42, paint: "radial-gradient(circle at 35% 30%, #d6d3d1, #57534e 75%)" },
-  { size: 52, paint: "radial-gradient(circle at 35% 30%, #f8fafc, #94a3b8 70%)" },
-  { size: 60, paint: "radial-gradient(circle at 35% 30%, #cffafe, #22d3ee 45%, #0e7490)" },
-  { size: 66, paint: "radial-gradient(circle at 30% 30%, #bbf7d0, #22c55e 30%, #1d4ed8 70%)" },
-  { size: 62, paint: "radial-gradient(circle at 35% 30%, #fef3c7, #d97706 80%)", ring: true },
-  { size: 80, paint: "repeating-linear-gradient(170deg, #fda4af 0 12%, #e11d48 12% 22%, #fb7185 22% 34%)" },
-  { size: 84, paint: "radial-gradient(circle, #ffffff, #fde68a 45%, #f59e0b)", glow: "#fbbf24" },
-  { size: 90, paint: "radial-gradient(circle, #ffffff, #c4b5fd 50%, #7c3aed)", glow: "#a78bfa" },
+  { size: 34, shape: "50%", flat: true, paint: [crater(30, 40, 14, "#cbd5e1"), crater(66, 30, 11, "#94a3b8"), crater(56, 70, 13, "#e2e8f0"), crater(24, 74, 8, "#a8b3c4")].join(", ") },
+  { size: 44, shape: "46% 54% 40% 60% / 55% 42% 58% 45%", paint: [crater(36, 38, 9), crater(64, 62, 7), "radial-gradient(circle at 35% 30%, #d6cfc7, #7a6a5c 70%, #4a3f36)"].join(", ") },
+  { size: 52, paint: [crater(32, 36, 10), crater(62, 30, 6), crater(58, 66, 12), "radial-gradient(circle at 35% 30%, #ffffff, #b8c2d1 55%, #6b7689)"].join(", ") },
+  { size: 60, paint: ["radial-gradient(ellipse 60% 22% at 50% 4%, #ffffff 0 70%, transparent 74%)", "radial-gradient(ellipse 50% 18% at 50% 98%, #f0fdff 0 70%, transparent 74%)", "radial-gradient(circle at 35% 30%, #e0fbff, #38c9e8 45%, #0b6f8f)"].join(", ") },
+  { size: 66, paint: [crater(34, 40, 16, "#3fbf5f"), crater(66, 62, 13, "#2fa24f"), crater(60, 26, 8, "#5ccf6f"), "radial-gradient(circle at 35% 30%, #b9e3ff, #2f7fe0 50%, #183f9c)"].join(", "), glow: "rgb(120 190 255 / 0.55)", soft: true },
+  { size: 58, paint: "linear-gradient(160deg, #fff1c9 0%, #e8a33c 45%, #a25d14 100%)", ring: true },
+  { size: 80, paint: [crater(64, 62, 9, "#c2412d"), "repeating-linear-gradient(172deg, #fbc7a4 0 11%, #e07a52 11% 19%, #f6a77d 19% 30%, #c95a3a 30% 36%)"].join(", ") },
+  { size: 80, paint: "radial-gradient(circle, #ffffff 0%, #fff3b0 30%, #fbbf24 62%, #f59e0b)", glow: "#fbbf24" },
+  { size: 88, paint: "radial-gradient(circle, #ffffff, #d9ccff 40%, #8b5cf6 70%, #5b21b6)", glow: "#a78bfa" },
   { size: 96, paint: "conic-gradient(from 20deg, #f0abfc, #1e1b4b, #93c5fd, #1e1b4b, #f0abfc)", glow: "#f0abfc" },
 ];
 const bodyOf = (level) => BODIES[Math.min(level, BODIES.length - 1)];
@@ -46,10 +49,27 @@ const bodyOf = (level) => BODIES[Math.min(level, BODIES.length - 1)];
 const CSS = `
 .sm-place { position: absolute; width: 25%; height: 25%; display: flex; align-items: center; justify-content: center; transition: transform 110ms ease-out; will-change: transform; }
 .sm-body { position: relative; border-radius: 50%; }
-.sm-ring { position: absolute; left: -32%; right: -32%; top: 38%; bottom: 38%; border-radius: 50%; border: 2px solid #fde68a; transform: rotate(-18deg); }
-.sm-orbit { width: 72%; height: 72%; border-radius: 50%; border: 1px dashed rgb(255 255 255 / 0.14); }
+.sm-ring { position: absolute; left: -38%; right: -38%; top: 36%; bottom: 36%; border-radius: 50%; border: 3px solid rgb(253 230 138 / 0.9); box-shadow: 0 0 0 2px rgb(217 119 6 / 0.45); transform: rotate(-18deg); }
+.sm-ring--back { clip-path: inset(0 0 50% 0); z-index: -1; }
+.sm-ring--front { clip-path: inset(50% 0 0 0); }
+.sm-orbit { width: 72%; height: 72%; border-radius: 50%; border: 1px dashed rgb(255 255 255 / 0.12); }
+.sm-flash { position: absolute; inset: 8%; border-radius: 50%; border: 2px solid #ffffff; opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .sm-place { transition: none; } }
 `;
+
+// The board's own sky: far stars as dots of light, a wisp of nebula.
+const SKY = [
+  "radial-gradient(1px 1px at 12% 18%, #ffffff, transparent)",
+  "radial-gradient(1px 1px at 38% 72%, #ffffff, transparent)",
+  "radial-gradient(1.5px 1.5px at 64% 34%, #e0e7ff, transparent)",
+  "radial-gradient(1px 1px at 82% 82%, #ffffff, transparent)",
+  "radial-gradient(1px 1px at 90% 12%, #c7d2fe, transparent)",
+  "radial-gradient(1.5px 1.5px at 22% 52%, #fef3c7, transparent)",
+  "radial-gradient(1px 1px at 52% 90%, #ffffff, transparent)",
+  "radial-gradient(60% 40% at 70% 30%, rgb(167 139 250 / 0.16), transparent)",
+  "radial-gradient(50% 45% at 20% 80%, rgb(56 189 248 / 0.12), transparent)",
+  "rgb(6 5 20 / 0.55)",
+].join(", ");
 
 let nextId = 1;
 const spawn = (bodies) => {
@@ -98,16 +118,38 @@ const slide = (bodies, dir) => {
 };
 const stuck = (bodies) => bodies.length === N * N && ["left", "right", "up", "down"].every((d) => !slide(bodies, d).moved);
 
+// A body appears with a spring: a new one from nothing, a merged one from a
+// squeeze — the ref runs as it mounts, so it is never seen still first.
+// Its own style is its rest; nothing is committed at the end.
+const born = (el) => {
+  if (el) animate(el, [{ transform: "scale(0.2)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 520, damping: 22 }, fill: "none" });
+};
+const merged = (el) => {
+  if (el) animate(el, [{ transform: "scale(0.7)" }, { transform: "none" }], { easing: { stiffness: 600, damping: 14 }, fill: "none" });
+};
+// The ring of light where two met.
+const flash = (el) => {
+  if (el) animate(el, [{ transform: "scale(0.6)", opacity: 0.9 }, { transform: "scale(1.5)", opacity: 0 }], { duration: 420, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "none" });
+};
+
 const Body = ({ level, size, pop }) => {
   const look = bodyOf(level);
+  const shadow = look.glow ? `0 0 16px 4px ${look.glow}${look.soft ? ", inset -4px -5px 8px rgb(0 0 0 / 0.35)" : ""}` : look.flat ? "none" : "inset -4px -5px 8px rgb(0 0 0 / 0.38)";
   return (
     <div
-      className={`sm-body${pop ? " s-pop" : ""}`}
-      style={{ width: size ?? `${look.size}%`, height: size ?? `${look.size}%`, background: look.paint, boxShadow: look.glow ? `0 0 14px 3px ${look.glow}` : "inset -3px -3px 6px rgb(0 0 0 / 0.35)" }}
+      ref={pop === "new" ? born : pop === "merged" ? merged : undefined}
+      className="sm-body"
+      style={{ width: size ?? `${look.size}%`, height: size ?? `${look.size}%`, background: look.paint, borderRadius: look.shape ?? "50%", boxShadow: shadow }}
     >
-      {look.ring && <div className="sm-ring" />}
+      {look.ring && <><div className="sm-ring sm-ring--back" /><div className="sm-ring sm-ring--front" /></>}
+      {pop === "merged" && <div ref={flash} className="sm-flash" />}
     </div>
   );
+};
+
+// The result card arrives on a spring as it mounts.
+const arrive = (el) => {
+  if (el) animate(el, [{ transform: "translateY(24px) scale(0.88)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 20 }, fill: "none" });
 };
 
 export default function App() {
@@ -124,6 +166,9 @@ export default function App() {
   const [mass, setMass] = useState(0);
   const [over, setOver] = useState(false);
   const [lit, setLit] = useState(false);
+  const [record, setRecord] = useState(false);
+  const space = useRef(null);
+  const weigh = useRef(null);
 
   // Handlers read the game through a ref: a key held down or two quick
   // swipes must each see the space the last one left.
@@ -144,6 +189,8 @@ export default function App() {
     if (result.gained) { sound("pop", 0.6); haptic("light"); } else sound("tick", 0.4);
     if (!now.lit && next.some((t) => t.level >= STAR)) { setLit(true); sound("win"); haptic("success"); }
     if (stuck(next)) {
+      const mine = board.mine?.best;
+      setRecord(total > 0 && (mine === undefined || total > mine));
       setOver(true);
       sound("lose");
       haptic("warning");
@@ -160,9 +207,22 @@ export default function App() {
     setMass(0);
     setOver(false);
     setLit(false);
+    setRecord(false);
     sound("pop");
     haptic("medium");
   };
+
+  // Mass gained: the number jumps. A record at the end throws confetti.
+  useEffect(() => {
+    if (mass > 0) animate(weigh.current, [{ transform: "scale(1.25)" }, { transform: "none" }], { easing: { stiffness: 560, damping: 18 }, fill: "none" });
+  }, [mass]);
+  useEffect(() => {
+    if (over && record) burst(space.current, { from: [0.5, 0.45], count: 34, colors: ["#fbbf24", "#a78bfa", "#93c5fd", "#ffffff", "#f0abfc"] });
+  }, [over]);
+  // The star is lit: a burst of its own light.
+  useEffect(() => {
+    if (lit) burst(space.current, { from: [0.5, 0.5], count: 22, colors: ["#fff3b0", "#fbbf24", "#ffffff"] });
+  }, [lit]);
 
   useEffect(() => {
     if (gone.length === 0) return undefined;
@@ -204,7 +264,7 @@ export default function App() {
 
   const place = (t, under) => (
     <div key={t.id} className="sm-place" style={{ transform: `translate(${t.c * 100}%, ${t.r * 100}%)`, zIndex: under ? 0 : 1 }}>
-      <Body key={t.merged ? `m${t.level}` : "still"} level={t.level} pop={t.fresh || t.merged} />
+      <Body key={t.merged ? `m${t.level}` : "still"} level={t.level} pop={t.fresh ? "new" : t.merged ? "merged" : undefined} />
     </div>
   );
 
@@ -221,13 +281,13 @@ export default function App() {
   // Deep space (§ 5.76): faint orbits where a body can sit, and dust that
   // sticks together into moons, worlds and, if you hold on, a star.
   return (
-    <Scene theme="night">
+    <Scene theme="night" bg="radial-gradient(120% 70% at 85% 0%, #3d1f74 0%, rgb(61 31 116 / 0) 62%), radial-gradient(90% 60% at 0% 100%, #123d63 0%, rgb(18 61 99 / 0) 62%), #0c0a22">
       <style>{CSS}</style>
       <Stack>
         <Row between>
           <Text variant="title" truncate>{w.title}</Text>
           <Row gap={6} style={{ flex: "none" }}>
-            <span className="s-chip">{w.mass} {mass}</span>
+            <span ref={weigh} className="s-chip" style={{ display: "inline-flex" }}>{w.mass} {mass}</span>
             <Only in="expanded"><span className="s-chip">{w.best} {best}</span></Only>
           </Row>
         </Row>
@@ -235,11 +295,12 @@ export default function App() {
           <div
             role="img"
             aria-label={w.board(reading || w.none)}
+            ref={space}
             className="sm-space"
             onPointerDown={down}
             onPointerUp={up}
             onPointerCancel={() => { from.current = null; }}
-            style={{ position: "absolute", inset: 0, borderRadius: 18, background: "rgb(0 0 0 / 0.28)", touchAction: mode === "row" ? undefined : "none", overflow: "hidden" }}
+            style={{ position: "absolute", inset: 0, borderRadius: 18, background: SKY, boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 0 40px rgb(0 0 0 / 0.45)", touchAction: mode === "row" ? undefined : "none", overflow: "hidden" }}
           >
             {Array.from({ length: N * N }, (_, i) => (
               <div key={i} className="sm-place" style={{ transform: `translate(${(i % N) * 100}%, ${Math.floor(i / N) * 100}%)` }}>
@@ -249,9 +310,12 @@ export default function App() {
             {gone.map((t) => place(t, true))}
             {bodies.map((t) => place(t, false))}
             {over && (
-              <div style={{ position: "absolute", inset: 0, zIndex: 2, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, background: "rgb(30 27 75 / 0.86)" }}>
-                <Text variant="title" align="center">{w.over}</Text>
-                <Button onPress={restart}>{w.again}</Button>
+              <div style={{ position: "absolute", inset: 0, zIndex: 2, display: "grid", placeItems: "center", background: "rgb(12 10 34 / 0.55)" }}>
+                <div ref={arrive} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: "86%", padding: "14px 16px", borderRadius: 18, background: "rgb(26 22 64 / 0.96)", boxShadow: "0 12px 28px rgb(0 0 0 / 0.45), 0 0 0 2px #a78bfa", textAlign: "center" }}>
+                  <Text variant="title" align="center">{w.over}</Text>
+                  <Meta align="center">{record ? w.record : w.gained(mass)}</Meta>
+                  <Button onPress={restart}>{w.again}</Button>
+                </div>
               </div>
             )}
           </div>

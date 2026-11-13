@@ -1,0 +1,9 @@
+{
+  "spin": { "n": 3, "who": "@vasylyna:example.org", "a": 1500, "open": true, "at": "@now-40000" },
+  "card": { "k": "t", "i": 1, "at": "@now-30000" },
+  "usedt": [1],
+  "res": {
+    "1": { "by": "@alice:example.org", "ok": true },
+    "2": { "by": "@svetlana:example.org", "ok": true }
+  }
+}

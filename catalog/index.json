@@ -1,6 +1,12 @@
 {
   "version": 1,
   "runtime": "1",
+  "new": [
+    "snowman",
+    "fishing",
+    "backgammon",
+    "truth-dare"
+  ],
   "sections": [
     {
       "id": "decide",
@@ -137,6 +143,11 @@
       "description": "Колесо з іменами всіх у кімнаті — зупиняється на одному для всіх",
       "aspect": "1:1",
       "source": "who-wheel.jsx",
+      "players": "2+",
+      "traits": [
+        "names",
+        "sameForAll"
+      ],
       "titles": {
         "ru": "Колесо «Кто?»",
         "en": "Who's-it wheel"
@@ -152,6 +163,11 @@
       "description": "Кидок d6, видно, хто скільки викинув",
       "aspect": "1:1",
       "source": "dice.jsx",
+      "players": "2+",
+      "traits": [
+        "sameForAll",
+        "shown"
+      ],
       "titles": {
         "ru": "Кубик",
         "en": "Dice"
@@ -167,6 +183,11 @@
       "description": "Очки для всіх у кімнаті",
       "aspect": "4:3",
       "source": "scoreboard.jsx",
+      "players": "2+",
+      "traits": [
+        "score",
+        "names"
+      ],
       "titles": {
         "ru": "Табло",
         "en": "Scoreboard"
@@ -182,6 +203,10 @@
       "description": "Перші двоє, хто торкнеться, грають; решта дивиться",
       "aspect": "1:1",
       "source": "tic-tac-toe.jsx",
+      "players": "2",
+      "traits": [
+        "turns"
+      ],
       "titles": {
         "ru": "Крестики-нолики",
         "en": "Tic-tac-toe"
@@ -197,6 +222,11 @@
       "description": "Ваші питання, результати всіх поруч",
       "aspect": "4:3",
       "source": "quiz.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "score"
+      ],
       "titles": {
         "ru": "Викторина",
         "en": "Quiz"
@@ -217,6 +247,10 @@
       "description": "Повна партія: рокіровка, взяття на проході, мат",
       "aspect": "1:1",
       "source": "chess.jsx",
+      "players": "2",
+      "traits": [
+        "turns"
+      ],
       "titles": {
         "ru": "Шахматы на двоих",
         "en": "Chess for two"
@@ -232,6 +266,11 @@
       "description": "Спільний аркуш у зошиті, шість фарб, видно всім",
       "aspect": "1:1",
       "source": "paint.jsx",
+      "players": "2+",
+      "traits": [
+        "together",
+        "live"
+      ],
       "titles": {
         "ru": "Рисовалка",
         "en": "Doodle together"
@@ -247,6 +286,11 @@
       "description": "Видно, хто за що; голос можна змінити",
       "aspect": "4:3",
       "source": "poll.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "shown"
+      ],
       "titles": {
         "ru": "Голосование с именами",
         "en": "Poll with names"
@@ -267,6 +311,11 @@
       "description": "Привітання для всієї кімнати, з лічильником",
       "aspect": "1:1",
       "source": "card.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "together"
+      ],
       "titles": {
         "ru": "Открытка",
         "en": "Greeting card"
@@ -287,6 +336,11 @@
       "description": "Дні й години до події, і хто чекає разом",
       "aspect": "1:1",
       "source": "countdown.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "live"
+      ],
       "titles": {
         "ru": "Отсчёт до события",
         "en": "Countdown to an event"
@@ -307,6 +361,11 @@
       "description": "Сума, чайові, порівну — і всі бачать одне число",
       "aspect": "1:1",
       "source": "split.jsx",
+      "players": "2+",
+      "traits": [
+        "sameForAll",
+        "live"
+      ],
       "titles": {
         "ru": "Разделить счёт",
         "en": "Split the bill"
@@ -322,6 +381,10 @@
       "description": "Кожен ставить емодзі, видно, як у всіх",
       "aspect": "4:3",
       "source": "mood.jsx",
+      "players": "2+",
+      "traits": [
+        "shown"
+      ],
       "titles": {
         "ru": "Настроение комнаты",
         "en": "Room mood"
@@ -337,6 +400,10 @@
       "description": "Червоні проти жовтих; про ваш хід скаже сповіщення",
       "aspect": "1:1",
       "source": "four-in-row.jsx",
+      "players": "2",
+      "traits": [
+        "turns"
+      ],
       "titles": {
         "ru": "Четыре в ряд",
         "en": "Four in a row"
@@ -352,6 +419,11 @@
       "description": "Хто закрив квадрат, ходить ще раз",
       "aspect": "1:1",
       "source": "dots.jsx",
+      "players": "2",
+      "traits": [
+        "turns",
+        "score"
+      ],
       "titles": {
         "ru": "Точки и квадраты",
         "en": "Dots and boxes"
@@ -367,6 +439,10 @@
       "description": "Між трубами на рекорд; чат веде таблицю",
       "aspect": "1:1",
       "source": "flappy.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "titles": {
         "ru": "Птичка",
         "en": "Birdie"
@@ -382,6 +458,10 @@
       "description": "Стрибайте через кактуси; рекорд побитий — власнику скажуть",
       "aspect": "1:1",
       "source": "dino.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "titles": {
         "ru": "Динозаврик",
         "en": "Dino run"
@@ -397,6 +477,10 @@
       "description": "Рубайте стовбур і не під гілку; таблиця чату",
       "aspect": "1:1",
       "source": "lumberjack.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "titles": {
         "ru": "Лесоруб",
         "en": "Lumberjack"
@@ -412,6 +496,10 @@
       "description": "Дві команди наживо: хто частіше торкається, той перетягне",
       "aspect": "1:1",
       "source": "tug-of-war.jsx",
+      "players": "2+",
+      "traits": [
+        "live"
+      ],
       "titles": {
         "ru": "Перетягивание каната",
         "en": "Tug of war"
@@ -427,6 +515,10 @@
       "description": "Тест реакції: п'ять спроб, середнє йде в таблицю чату",
       "aspect": "1:1",
       "source": "reaction.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "titles": {
         "ru": "Кто быстрее",
         "en": "Who's faster"
@@ -442,6 +534,10 @@
       "description": "Кожен запускає свою рибку, погодувати може будь-хто",
       "aspect": "1:1",
       "source": "aquarium.jsx",
+      "players": "2+",
+      "traits": [
+        "together"
+      ],
       "titles": {
         "ru": "Аквариум",
         "en": "Aquarium"
@@ -457,6 +553,10 @@
       "description": "Червона кнопка, яку не можна натискати — кожен натиск нова сцена",
       "aspect": "1:1",
       "source": "cat-button.jsx",
+      "players": "2+",
+      "traits": [
+        "live"
+      ],
       "titles": {
         "ru": "Кот и кнопка",
         "en": "The cat and the button"
@@ -472,6 +572,10 @@
       "description": "Сядьте біля вогню й підкидайте дров разом",
       "aspect": "1:1",
       "source": "campfire.jsx",
+      "players": "2+",
+      "traits": [
+        "together"
+      ],
       "titles": {
         "ru": "Костёр",
         "en": "Campfire"
@@ -487,6 +591,10 @@
       "description": "Вихованець на весь чат: годуйте й грайтеся по черзі",
       "aspect": "1:1",
       "source": "tamagotchi.jsx",
+      "players": "2+",
+      "traits": [
+        "together"
+      ],
       "titles": {
         "ru": "Тамагочи",
         "en": "Tamagotchi"
@@ -502,6 +610,11 @@
       "description": "Хід лежить у конверті, поки суперник не обере — до трьох перемог",
       "aspect": "1:1",
       "source": "rps.jsx",
+      "players": "2",
+      "traits": [
+        "sealed",
+        "score"
+      ],
       "titles": {
         "ru": "Камень, ножницы, бумага",
         "en": "Rock, paper, scissors"
@@ -517,6 +630,11 @@
       "description": "Флот видно лише вам; телефон сам відповідає «мимо» чи «влучання»",
       "aspect": "1:1",
       "source": "sea-battle.jsx",
+      "players": "2",
+      "traits": [
+        "secret",
+        "turns"
+      ],
       "titles": {
         "ru": "Морской бой",
         "en": "Sea battle"
@@ -530,6 +648,10 @@
       "id": "shared-list",
       "aspect": "1:1",
       "source": "shared-list.jsx",
+      "players": "2+",
+      "traits": [
+        "together"
+      ],
       "title": "Спільний список",
       "description": "Покупки чи справи: кожен дописує, відмічає й просить когось",
       "titles": {
@@ -545,6 +667,10 @@
       "id": "blind-answers",
       "aspect": "1:1",
       "source": "blind-answers.jsx",
+      "players": "2+",
+      "traits": [
+        "sealed"
+      ],
       "title": "Відповіді наосліп",
       "description": "Кожен пише свою відповідь у конверт — відкриваються всі разом",
       "titles": {
@@ -560,6 +686,11 @@
       "id": "most-likely",
       "aspect": "1:1",
       "source": "most-likely.jsx",
+      "players": "2+",
+      "traits": [
+        "names",
+        "shown"
+      ],
       "title": "Хто найімовірніше…",
       "description": "Варіанти — люди з кімнати, голоси видно після свого",
       "titles": {
@@ -575,6 +706,11 @@
       "id": "rsvp",
       "aspect": "1:1",
       "source": "rsvp.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "shown"
+      ],
       "title": "Хто йде?",
       "description": "Іду, можливо чи ні; на картці — відлік, а хто мовчить, тому нагадають",
       "titles": {
@@ -595,6 +731,11 @@
       "id": "when-meet",
       "aspect": "1:1",
       "source": "when-meet.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "shown"
+      ],
       "title": "Коли зустрінемось",
       "description": "Кожен відмічає свій час — видно, коли зручно найбільшій кількості людей",
       "titles": {
@@ -615,6 +756,11 @@
       "id": "group-goal",
       "aspect": "1:1",
       "source": "group-goal.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "together"
+      ],
       "title": "Спільна ціль",
       "description": "Кроки, кілометри, сторінки: кожен додає своє, шкала заповнюється разом",
       "titles": {
@@ -635,6 +781,11 @@
       "id": "whose-turn",
       "aspect": "1:1",
       "source": "whose-turn.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "turns"
+      ],
       "title": "Чия черга",
       "description": "Справа йде по колу: хто зробив, той передає наступному",
       "titles": {
@@ -655,6 +806,10 @@
       "id": "star-merge",
       "aspect": "1:1",
       "source": "star-merge.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "title": "Зоряне злиття",
       "description": "Зсувайте однакове, зліпіть із пилу зорю; чат веде таблицю",
       "titles": {
@@ -670,6 +825,11 @@
       "id": "draw-guess",
       "aspect": "1:1",
       "source": "draw-guess.jsx",
+      "players": "2+",
+      "traits": [
+        "secret",
+        "score"
+      ],
       "title": "Малюю — вгадуй",
       "description": "Один малює потаємне слово, решта вгадує",
       "titles": {
@@ -685,6 +845,11 @@
       "id": "truth-dare",
       "aspect": "1:1",
       "source": "truth-dare.jsx",
+      "players": "2+",
+      "traits": [
+        "names",
+        "sameForAll"
+      ],
       "title": "Правда чи дія",
       "description": "Пляшка обирає, ви обираєте правду чи дію",
       "titles": {
@@ -700,6 +865,11 @@
       "id": "word-chain",
       "aspect": "1:1",
       "source": "word-chain.jsx",
+      "players": "2+",
+      "traits": [
+        "turns",
+        "score"
+      ],
       "title": "Ланцюжок слів",
       "description": "Кожне слово — з останньої літери попереднього",
       "titles": {
@@ -715,6 +885,10 @@
       "id": "chat-bingo",
       "aspect": "1:1",
       "source": "chat-bingo.jsx",
+      "players": "2+",
+      "traits": [
+        "live"
+      ],
       "title": "Бінго чату",
       "description": "Позначайте, що трапляється в чаті, хто перший зібрав лінію",
       "titles": {
@@ -730,6 +904,10 @@
       "id": "draughts",
       "aspect": "1:1",
       "source": "draughts.jsx",
+      "players": "2",
+      "traits": [
+        "turns"
+      ],
       "title": "Шашки",
       "description": "Удари обовʼязкові, дамки літають",
       "titles": {
@@ -745,6 +923,11 @@
       "id": "sun-moon",
       "aspect": "1:1",
       "source": "sun-moon.jsx",
+      "players": "2",
+      "traits": [
+        "turns",
+        "score"
+      ],
       "title": "Сонце й місяць",
       "description": "Затисніть чужі диски між своїми, і вони перевернуться",
       "titles": {
@@ -760,6 +943,11 @@
       "id": "five-dice",
       "aspect": "1:1",
       "source": "five-dice.jsx",
+      "players": "2",
+      "traits": [
+        "turns",
+        "score"
+      ],
       "title": "Пʼять кубиків",
       "description": "Три кидки на хід, тринадцять клітинок, більша сума перемагає",
       "titles": {
@@ -775,6 +963,10 @@
       "id": "backgammon",
       "aspect": "1:1",
       "source": "backgammon.jsx",
+      "players": "2",
+      "traits": [
+        "turns"
+      ],
       "title": "Нарди",
       "description": "Кубики, шашки, дім: хто першим виведе все",
       "titles": {
@@ -790,6 +982,10 @@
       "id": "block-tower",
       "aspect": "1:1",
       "source": "block-tower.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "title": "Вежа",
       "description": "Кладіть поверхи рівно: зайве відпадає",
       "titles": {
@@ -805,6 +1001,10 @@
       "id": "caterpillar",
       "aspect": "1:1",
       "source": "caterpillar.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "title": "Садова гусінь",
       "description": "Зʼїдайте листя й не вкусіть себе",
       "titles": {
@@ -820,6 +1020,10 @@
       "id": "fishing",
       "aspect": "1:1",
       "source": "fishing.jsx",
+      "players": "1",
+      "traits": [
+        "score"
+      ],
       "title": "Рибалка",
       "description": "Пʼять закидів, чий улов важчий",
       "titles": {
@@ -835,6 +1039,11 @@
       "id": "snowman",
       "aspect": "1:1",
       "source": "snowman.jsx",
+      "players": "2+",
+      "traits": [
+        "secret",
+        "score"
+      ],
       "title": "Сніговик тане",
       "description": "Один загадує слово, решта рятує сніговика літерами",
       "titles": {
@@ -850,6 +1059,10 @@
       "id": "daily-word",
       "aspect": "1:1",
       "source": "daily-word.jsx",
+      "players": "1",
+      "traits": [
+        "secret"
+      ],
       "title": "Слово кімнати",
       "description": "Щодня нове слово для всіх, сім спроб",
       "titles": {
@@ -865,6 +1078,11 @@
       "id": "quiz-night",
       "aspect": "1:1",
       "source": "quiz-night.jsx",
+      "players": "2+",
+      "traits": [
+        "agentFills",
+        "score"
+      ],
       "title": "Вечір вікторини",
       "description": "Асистент пише питання, кімната відповідає разом",
       "titles": {

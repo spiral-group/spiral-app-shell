@@ -1,0 +1,11 @@
+{
+  "seats": { "A": "@alice:example.org", "B": "@vasylyna:example.org" },
+  "moves": [
+    { "c": 5, "d": [6, 6, 6, 3, 1], "by": "@alice:example.org" },
+    { "c": 8, "d": [4, 4, 2, 2, 4], "by": "@vasylyna:example.org" },
+    { "c": 9, "d": [1, 2, 3, 4, 6], "by": "@alice:example.org" },
+    { "c": 2, "d": [3, 3, 3, 5, 1], "by": "@vasylyna:example.org" }
+  ],
+  "roll": { "t": 4, "n": 2, "d": [5, 5, 5, 2, 2], "k": [true, true, true, false, false], "by": "@alice:example.org" },
+  "at": "@now-300000"
+}

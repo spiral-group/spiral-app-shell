@@ -1,0 +1,8 @@
+{
+  "game": 1,
+  "by": {
+    "@alice:example.org": { "card": { "g": 1, "m": 65 } },
+    "@vasylyna:example.org": { "card": { "g": 1, "m": 134 } },
+    "@svetlana:example.org": { "card": { "g": 1, "m": 8 } }
+  }
+}

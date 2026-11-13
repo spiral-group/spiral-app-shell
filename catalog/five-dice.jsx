@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Meta, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const ROLLS = 3;
 const BOXES = 13;
@@ -13,24 +14,24 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 const WORDS = {
   uk: {
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
-    title: "П'ять кубиків", yours: "Ваш кидок", turn: (n) => `Кидає: ${n}`, free: "місце вільне", you: "ви", roll: "Кинути", rollN: (n) => `Кинути (${n})`, pick: "Запишіть у клітинку", hold: "Торкніться кубика, щоб залишити",
+    title: "П'ять кубиків", waiting: "Чекаємо суперника…", playing: (n) => `${n} уже грає`, yours: "Ваш кидок", turn: (n) => `Кидає: ${n}`, free: "місце вільне", you: "ви", roll: "Кинути", rollN: (n) => `Кинути (${n})`, pick: "Запишіть у клітинку", hold: "Торкніться кубика, щоб залишити",
     start: "Кидайте — і ви в грі", watch: "Двоє грають, решта дивиться", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, draw: (a) => `Нічия · ${a}:${a}`, newGame: "Нова гра", fresh: "Нова гра",
     names: ["Одиниці", "Двійки", "Трійки", "Четвірки", "П'ятірки", "Шістки", "Три однакові", "Чотири однакові", "Три й два", "Мала низка", "Велика низка", "П'ять однакових", "Будь-що"],
-    die: (i, v, kept) => `Кубик ${i}: ${v || "ще не кинуто"}${kept ? ", залишено" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можна ${p}`, bonus: "Бонус", total: "Разом", rule: `Сума верхніх шести клітинок від ${BONUS_AT} дає ще ${BONUS}`,
+    rolling: "котиться…", die: (i, v, kept) => `Кубик ${i}: ${v || "ще не кинуто"}${kept ? ", залишено" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можна ${p}`, bonus: "Бонус", total: "Разом", rule: `Сума верхніх шести клітинок від ${BONUS_AT} дає ще ${BONUS}`,
   },
   ru: {
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
-    title: "Пять кубиков", yours: "Ваш бросок", turn: (n) => `Бросает: ${n}`, free: "место свободно", you: "вы", roll: "Бросить", rollN: (n) => `Бросить (${n})`, pick: "Запишите в клетку", hold: "Коснитесь кубика, чтобы оставить",
+    title: "Пять кубиков", waiting: "Ждём соперника…", playing: (n) => `${n} уже играет`, yours: "Ваш бросок", turn: (n) => `Бросает: ${n}`, free: "место свободно", you: "вы", roll: "Бросить", rollN: (n) => `Бросить (${n})`, pick: "Запишите в клетку", hold: "Коснитесь кубика, чтобы оставить",
     start: "Бросайте — и вы в игре", watch: "Двое играют, остальные смотрят", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, draw: (a) => `Ничья · ${a}:${a}`, newGame: "Новая игра", fresh: "Новая игра",
     names: ["Единицы", "Двойки", "Тройки", "Четвёрки", "Пятёрки", "Шестёрки", "Три одинаковых", "Четыре одинаковых", "Три и два", "Малый ряд", "Большой ряд", "Пять одинаковых", "Что угодно"],
-    die: (i, v, kept) => `Кубик ${i}: ${v || "ещё не брошен"}${kept ? ", оставлен" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можно ${p}`, bonus: "Бонус", total: "Всего", rule: `Сумма верхних шести клеток от ${BONUS_AT} даёт ещё ${BONUS}`,
+    rolling: "катится…", die: (i, v, kept) => `Кубик ${i}: ${v || "ещё не брошен"}${kept ? ", оставлен" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можно ${p}`, bonus: "Бонус", total: "Всего", rule: `Сумма верхних шести клеток от ${BONUS_AT} даёт ещё ${BONUS}`,
   },
   en: {
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
-    title: "Five dice", yours: "Your roll", turn: (n) => `${n} to roll`, free: "seat open", you: "you", roll: "Roll", rollN: (n) => `Roll (${n})`, pick: "Write it in a box", hold: "Tap a die to keep it",
+    title: "Five dice", waiting: "Waiting for an opponent…", playing: (n) => `${n} is playing`, yours: "Your roll", turn: (n) => `${n} to roll`, free: "seat open", you: "you", roll: "Roll", rollN: (n) => `Roll (${n})`, pick: "Write it in a box", hold: "Tap a die to keep it",
     start: "Roll to join the game", watch: "Two play, the rest watch", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, draw: (a) => `Draw · ${a}:${a}`, newGame: "New game", fresh: "New game",
     names: ["Ones", "Twos", "Threes", "Fours", "Fives", "Sixes", "Three alike", "Four alike", "Three and two", "Short run", "Long run", "Five alike", "Anything"],
-    die: (i, v, kept) => `Die ${i}: ${v || "not rolled"}${kept ? ", kept" : ""}`, used: (p) => `written ${p}`, could: (p) => `could score ${p}`, bonus: "Bonus", total: "Total", rule: `${BONUS_AT} or more in the top six boxes adds ${BONUS}`,
+    rolling: "rolling…", die: (i, v, kept) => `Die ${i}: ${v || "not rolled"}${kept ? ", kept" : ""}`, used: (p) => `written ${p}`, could: (p) => `could score ${p}`, bonus: "Bonus", total: "Total", rule: `${BONUS_AT} or more in the top six boxes adds ${BONUS}`,
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -38,7 +39,6 @@ const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const MARKS = ["1", "2", "3", "4", "5", "6", "3×", "4×", "3+2", "1–4", "1–5", "5×", "Σ"];
-const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
 const sum = (d) => d.reduce((a, b) => a + b, 0);
 const counts = (d) => [1, 2, 3, 4, 5, 6].map((f) => d.filter((x) => x === f).length);
@@ -76,30 +76,59 @@ const replay = (moves, who) => {
 const upper = (box) => [0, 1, 2, 3, 4, 5].reduce((s, c) => s + (box[c] ?? 0), 0);
 const totalOf = (box) => Object.values(box).reduce((a, b) => a + b, 0) + (upper(box) >= BONUS_AT ? BONUS : 0);
 
+// The look: a green baize table. Five ivory dice with rounded edges and
+// deep red pips, thrown across the felt; a die you keep lifts and wears a
+// gold ring. Below, the score pad: thirteen cream tabs, the ones you could
+// write glowing, the ones written gone dark.
 const CSS = `
-.fd-dice { display: flex; gap: 6px; }
-.fd-die { flex: 1; min-width: 0; height: 44px; border-radius: 10px; background: #fffdf5; display: grid; place-items: center; box-shadow: 0 2px 0 #a8a29e; cursor: default; }
-.fd-pips { width: 30px; height: 30px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; }
-.fd-pip { width: 7px; height: 7px; border-radius: 50%; background: #7f1d1d; }
-.fd-kept { background: #fde68a; box-shadow: 0 0 0 2px #f59e0b; transform: translateY(2px); }
+.fd-dice { display: flex; justify-content: space-between; gap: 2.4cqi; padding: 2px 2px 4px; }
+.fd-die { position: relative; flex: 0 1 auto; width: min(17.5%, 15cqh); aspect-ratio: 1; border-radius: 22%; cursor: default; touch-action: manipulation; transition: transform 0.3s var(--s-ease-out); }
+.fd-die[aria-pressed] { cursor: pointer; }
+.fd-face { position: absolute; inset: 0; border-radius: 22%; background: radial-gradient(circle at 30% 25%, #ffffff, #f5f0e1 60%, #e3dac2); box-shadow: inset 0 -0.18em 0 rgb(120 100 60 / 0.25), inset 0 0.08em 0 #ffffff, 0 0.16em 0.25em rgb(0 0 0 / 0.45); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 16%; place-items: center; }
+.fd-face--blank { background: radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.08)); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.25); }
+.fd-pip { visibility: hidden; width: 72%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #dc2626, #7f1d1d); box-shadow: inset 0 0.04em 0.05em rgb(0 0 0 / 0.5); }
+.fd-face[data-face="1"] .fd-pip:nth-child(5) { visibility: visible; }
+.fd-face[data-face="2"] .fd-pip:nth-child(1) { visibility: visible; }
+.fd-face[data-face="2"] .fd-pip:nth-child(9) { visibility: visible; }
+.fd-face[data-face="3"] .fd-pip:nth-child(1) { visibility: visible; }
+.fd-face[data-face="3"] .fd-pip:nth-child(5) { visibility: visible; }
+.fd-face[data-face="3"] .fd-pip:nth-child(9) { visibility: visible; }
+.fd-face[data-face="4"] .fd-pip:nth-child(1) { visibility: visible; }
+.fd-face[data-face="4"] .fd-pip:nth-child(3) { visibility: visible; }
+.fd-face[data-face="4"] .fd-pip:nth-child(7) { visibility: visible; }
+.fd-face[data-face="4"] .fd-pip:nth-child(9) { visibility: visible; }
+.fd-face[data-face="5"] .fd-pip:nth-child(1) { visibility: visible; }
+.fd-face[data-face="5"] .fd-pip:nth-child(3) { visibility: visible; }
+.fd-face[data-face="5"] .fd-pip:nth-child(5) { visibility: visible; }
+.fd-face[data-face="5"] .fd-pip:nth-child(7) { visibility: visible; }
+.fd-face[data-face="5"] .fd-pip:nth-child(9) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(1) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(3) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(4) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(6) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(7) { visibility: visible; }
+.fd-face[data-face="6"] .fd-pip:nth-child(9) { visibility: visible; }
+.fd-kept { transform: translateY(-8%); }
+.fd-kept .fd-face { box-shadow: 0 0 0 2.5px #fbbf24, 0 0 12px rgb(251 191 36 / 0.6), inset 0 -0.18em 0 rgb(120 100 60 / 0.25), 0 0.3em 0.35em rgb(0 0 0 / 0.45); }
 .fd-boxes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: 1; min-height: 0; grid-auto-rows: 1fr; }
-.fd-box { border-radius: 8px; background: rgb(255 255 255 / 0.1); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; font-size: 12px; font-weight: 700; color: #fefce8; min-height: 0; }
-.fd-mark { font-size: 15px; }
-.fd-can { background: #fef3c7; color: #431407; box-shadow: 0 2px 0 #b45309; }
-.fd-zero { background: rgb(255 255 255 / 0.22); }
-.fd-used { background: rgb(0 0 0 / 0.28); color: #d6d3d1; }
+.fd-box { position: relative; border-radius: 8px; background: linear-gradient(180deg, #fffaf0, #f3e8cf); color: #3f2a14; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; font-size: 12px; font-weight: 800; min-height: 0; box-shadow: 0 2px 0 #b9a27a; opacity: 0.55; font-variant-numeric: tabular-nums; }
+.fd-mark { font-size: 15px; font-weight: 800; }
+.fd-box span:last-child { font-size: 11px; opacity: 0.85; }
+.fd-can { opacity: 1; cursor: pointer; background: linear-gradient(180deg, #fef3c7, #fcd34d); box-shadow: 0 2px 0 #b45309, 0 0 0 2px rgb(253 224 71 / 0.55); }
+.fd-can span:last-child { font-size: 13px; opacity: 1; }
+.fd-zero { opacity: 0.9; cursor: pointer; }
+.fd-used { opacity: 1; background: rgb(0 0 0 / 0.32); color: #ecfdf5; box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4); }
+.fd-used span:last-child { font-size: 13px; opacity: 1; color: #fde68a; }
 .fd-row { display: flex; gap: 8px; font-size: 13px; }
 .fd-row > :first-child { flex: 1; min-width: 0; }
 .fd-row > :not(:first-child) { width: 68px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@keyframes fd-tumble { 0% { transform: rotate(-20deg) scale(0.8); } 100% { transform: none; } }
-.fd-tumble { animation: fd-tumble 260ms ease-out both; }
-@media (prefers-reduced-motion: reduce) { .fd-tumble { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fd-die { transition: none; } }
 `;
 
-const Die = ({ value: v, kept, label, onPress, tumble }) => (
-  <div role="button" aria-label={label} aria-pressed={kept} className={`fd-die${kept ? " fd-kept" : ""}`} onClick={onPress}>
-    <div key={tumble} className={`fd-pips${tumble && !kept ? " fd-tumble" : ""}`}>
-      {Array.from({ length: 9 }, (_, i) => <span key={i} className={PIPS[v]?.includes(i) ? "fd-pip" : undefined} />)}
+const Die = ({ value: v, kept, label, onPress, can }) => (
+  <div role="button" aria-label={label} aria-pressed={can ? kept : undefined} className={`fd-die${kept ? " fd-kept" : ""}`} onClick={onPress}>
+    <div className={`fd-face${v ? "" : " fd-face--blank"}`} data-face={v}>
+      {Array.from({ length: 9 }, (_, i) => <span key={i} className="fd-pip" />)}
     </div>
   </div>
 );
@@ -200,17 +229,88 @@ export default function App() {
   const kept = stored?.k ?? [false, false, false, false, false];
 
   useChanged(t, (n, before) => { if (n > before && mine && seats.who[side] === me) { sound("pop"); haptic("light"); } });
-  useChanged(rolled, (n, before) => { if (n > before && seats.who[side] !== me) sound("tick", 0.5); });
+  // A THROW, seen the same on every phone that has the post open: until the
+  // dice land, they show the faces they had (flickering through others as
+  // they tumble), the pad offers nothing and nothing can be kept, written or
+  // thrown again — the result is not told before it is seen. A roll that
+  // was already there when the post opened is simply there.
+  const rollKey = `${t}:${rolled}`;
+  const [throwing, setThrowing] = useState(false);
+  // The roll whose faces may show: state, so settling it redraws the post.
+  const [settled, setSettled] = useState({ key: rollKey, dice });
+  const live = useRef(false);
+  const THROW = 820;
+  // The throw's timers belong to the roll they started for: a newer roll
+  // (the turn passed, a seat freed) cancels them, and a landing for a roll
+  // that is no longer current is ignored, or it would lock the next turn.
+  const current = useRef(rollKey);
+  current.current = rollKey;
+  const timers = useRef([]);
+  const stopTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  useEffect(() => stopTimers, []);
+  const land = (key, real) => {
+    if (key !== current.current) return;
+    setSettled({ key, dice: real });
+    document.querySelectorAll(".fd-die .fd-face").forEach((face, i) => { face.dataset.face = String(real[i] ?? 0); });
+    setThrowing(false);
+  };
+  useChanged(rollKey, (now, before) => {
+    live.current = true;
+    stopTimers();
+    const [nt, nr] = now.split(":").map(Number), [bt, br] = String(before).split(":").map(Number);
+    if (nt !== bt || nr <= br) { land(now, dice); return; }
+    setThrowing(true);
+    const real = dice;
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelectorAll(".fd-die .fd-face").forEach((face, i) => {
+      if (kept[i]) return;
+      const spin = (i % 2 ? 1 : -1) * (220 + i * 40);
+      animate(face, [
+        { transform: `translate(${-40 + i * 12}%, 70%) rotate(${spin}deg) scale(0.6)`, opacity: 0.2, easing: EASE.out },
+        { transform: `translate(0, -14%) rotate(${spin / 12}deg) scale(1.06)`, opacity: 1, offset: 0.7, easing: EASE.inOut },
+        { transform: "none", opacity: 1 },
+      ], { duration: 560 + i * 45, easing: "linear", fill: "none" });
+      if (!still) [0, 120, 240, 360, 480].forEach((at) => timers.current.push(setTimeout(() => { face.dataset.face = String(1 + Math.floor(Math.random() * 6)); }, at)));
+    });
+    timers.current.push(setTimeout(() => land(now, real), THROW));
+    if (seats.who[side] !== me) sound("tick", 0.5);
+  });
+  // A roll that arrived with the state (the post opening) is not a throw.
+  useEffect(() => {
+    if (!live.current && rollKey !== settled.key) setSettled({ key: rollKey, dice });
+    live.current = false;
+  }, [rollKey]);
+  // Before the throw starts, and while it runs: the faces it had.
+  const busy = throwing || rollKey !== settled.key;
+  // (A first throw has no faces yet: a die in the air shows some face, not
+  // an empty slot.)
+  const faces = busy ? dice.map((v, i) => (kept[i] ? v : settled.dice[i] || ((i * 2) % 6) + 1)) : dice;
+
+  // A box written: it pops into the pad.
+  useChanged(moves.length, (n, before) => {
+    if (n <= before) return;
+    const c = moves.at(-1)?.c;
+    const tab = document.querySelector(`[data-c="${c}"]`);
+    if (tab && moves.at(-1)?.by === (seats.who[shownSideOf()] ?? me)) animate(tab, [{ transform: "scale(0.7)" }, { transform: "scale(1)" }], { easing: { stiffness: 420, damping: 15 }, fill: "none" });
+  });
   const totals = { A: totalOf(card.A), B: totalOf(card.B) };
   const winner = !over ? "" : totals.A === totals.B ? "draw" : totals.A > totals.B ? "A" : "B";
   useChanged(winner, (now) => {
+    if (now && now !== "draw") setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.35], count: 30 }), 300);
     if (!now || !mine) return;
     sound(now === mine ? "win" : now === "draw" ? "pop" : "lose");
     haptic(now === mine ? "success" : "light");
   });
 
+  // Whose pad is on the table: your own, or the side to move for anyone else.
+  function shownSideOf() { return mine ?? side; }
+
   const roll = () => {
-    if (!myGo || rolled >= ROLLS) return;
+    if (!myGo || rolled >= ROLLS || busy) return;
+    // Locked from the press; a throw that never arrives unlocks by itself.
+    setThrowing(true);
+    const pressed = rollKey;
+    setTimeout(() => setThrowing((now) => (now && document.querySelector(".fd-dice")?.dataset.roll === pressed ? false : now)), 2500);
     const d = dice.map((v, i) => (kept[i] ? v : 1 + Math.floor(Math.random() * 6)));
     const thrown = { t, n: rolled + 1, d, k: kept, by: me };
     const ops = [stamp];
@@ -228,13 +328,13 @@ export default function App() {
     haptic("medium");
   };
   const keep = (i) => {
-    if (!myGo || rolled === 0 || rolled >= ROLLS) return;
+    if (!myGo || rolled === 0 || rolled >= ROLLS || busy) return;
     sound("tap", 0.5);
     haptic("light");
     apply({ set: { path: ["roll", "k"], value: kept.map((k, j) => (j === i ? !k : k)) } });
   };
   const write = (c) => {
-    if (!myGo || rolled === 0 || card[side][c] !== undefined) return;
+    if (!myGo || rolled === 0 || busy || card[side][c] !== undefined) return;
     const points = value(c, dice);
     const after = { ...card[side], [c]: points };
     const last = t + 1 >= BOXES * 2;
@@ -255,34 +355,38 @@ export default function App() {
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
-  const shownSide = mine ?? side;
+  const shownSide = shownSideOf();
   const box = card[shownSide];
   const nameOf = (s) => (seats.who[s] === me ? w.you : first(seats.who[s]) || w.free);
   const title = over
     ? (winner === "draw" ? w.draw(totals.A) : w.won(first(seats.who[winner]), Math.max(totals.A, totals.B), Math.min(totals.A, totals.B)))
     : seats.who[side] === me ? w.yours
     : seats.who[side] ? w.turn(first(seats.who[side]))
+    // The seat to move is empty: «waiting» to the one who sits, an
+    // invitation (who is already playing) to the rest.
+    : mine ? w.waiting
+    : seats.who.A || seats.who.B ? w.playing(first(seats.who.A ?? seats.who.B))
     : w.title;
 
   // A card table (§ 5.76): ivory dice with oxblood pips, thirteen boxes marked
   // with the same signs in every language; yours are the ones you see.
   return (
-    <Scene theme="board">
+    <Scene theme="board" bg="radial-gradient(120% 90% at 50% 15%, #15803d, #064e3b 60%, #022c22)">
       <style>{CSS}</style>
       <Stack>
         <Row between>
           <Text variant="title" truncate>{title}</Text>
-          <span className="s-chip" style={{ marginRight: 34, flex: "none" }}>{`${totals.A}:${totals.B}`}</span>
+          <span className="s-chip" style={{ marginRight: 34, flex: "none", background: "rgb(0 0 0 / 0.35)", color: "#fde68a", fontVariantNumeric: "tabular-nums" }}>{`${totals.A}:${totals.B}`}</span>
         </Row>
-        <div className="fd-dice">
-          {dice.map((v, i) => (
-            <Die key={i} value={v} kept={Boolean(kept[i])} tumble={rolled} label={w.die(i + 1, v, kept[i])} onPress={() => keep(i)} />
+        <div className="fd-dice" data-roll={rollKey}>
+          {faces.map((v, i) => (
+            <Die key={i} value={v} kept={Boolean(kept[i])} can={myGo && rolled > 0 && rolled < ROLLS && !busy} label={busy && !kept[i] ? `${w.die(i + 1, 1, false).replace(/\d+$/, "")}${w.rolling}` : w.die(i + 1, v, kept[i])} onPress={() => keep(i)} />
           ))}
         </div>
         <div className="fd-boxes">
           {MARKS.map((mark, c) => {
             const written = box[c];
-            const could = myGo && rolled > 0 && written === undefined ? value(c, dice) : undefined;
+            const could = myGo && rolled > 0 && !busy && written === undefined ? value(c, dice) : undefined;
             return (
               <div
                 key={c}
@@ -302,9 +406,9 @@ export default function App() {
         {over ? (
           <Button onPress={again}>{w.newGame}</Button>
         ) : myGo && rolled < ROLLS ? (
-          <Button onPress={roll} disabled={!members}>{rolled ? w.rollN(ROLLS - rolled) : w.roll}</Button>
+          <Button onPress={roll} disabled={!members || busy}>{rolled ? w.rollN(ROLLS - rolled) : w.roll}</Button>
         ) : (
-          <Meta truncate>{myGo ? w.pick : mine ? w.turn(nameOf(side)) : !seats.full ? w.start : w.watch}</Meta>
+          <Meta truncate>{myGo ? w.pick : mine ? (seats.who[side] ? w.turn(nameOf(side)) : w.rule) : !seats.full ? w.start : w.watch}</Meta>
         )}
         <Only in="expanded">
           <Meta truncate>{myGo && rolled > 0 && rolled < ROLLS ? w.hold : w.rule}</Meta>

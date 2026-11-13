@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button, Only, accent } from "@spiral/ui";
+import { Scene, Text, Button, Only, accent } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const BURN_MS = 8 * 3600 * 1000; // a fire nobody feeds is embers in eight hours
 const STAY_MS = 24 * 3600 * 1000; // who sat down today is still by the fire
@@ -28,7 +29,7 @@ const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // Places around the fire, nearest first, alternating sides.
-const SEATS = [[60, 104], [140, 104], [42, 96], [158, 96], [74, 113], [126, 113]];
+const SEATS = [[60, 102], [140, 102], [38, 96], [162, 96], [72, 112], [128, 112]];
 
 const CSS = `
 .cf-a, .cf-b, .cf-c, .cf-glow, .cf-spark, .cf-flare { transform-box: fill-box; }
@@ -45,12 +46,40 @@ const CSS = `
 .cf-spark { animation: cf-spark var(--d) ease-out var(--delay) infinite; }
 .cf-flare { transform-origin: 50% 100%; animation: cf-flare 1.2s ease-out both; }
 .cf-lit { animation: cf-lit 1.9s ease-in-out infinite; }
+.cf { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(5px, 2cqi, 10px); height: 100%; }
+.cf-head { padding-right: 34px; min-width: 0; }
+.cf-stage { position: relative; min-height: 0; }
+.cf-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 40px; }
+.cf-say { min-width: 0; font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.25; color: #fed7aa; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cf .s-button--primary { background: #fb923c; color: #1e1b4b; font-weight: 800; box-shadow: 0 3px 0 #9a3412; }
 @media (prefers-reduced-motion: reduce) { .cf-a, .cf-b, .cf-c, .cf-glow, .cf-spark, .cf-lit { animation: none; } }
 `;
 
 // A face drawn in the picture, where the kit's Avatar cannot stand. By code
 // point: `name[0]` is half a glyph when a name starts with an emoji.
 const firstLetter = (name) => [...String(name).replace(/^@/, "").trim()][0]?.toUpperCase() ?? "?";
+
+// `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
+// FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
+// measured 2026-11-13), and a tile stayed edge-on; so the motion holds its end
+// and this writes it to the element, then lets the finished motion go.
+const move = (el, frames, options = {}) => {
+  if (!el) return Promise.resolve();
+  const last = { ...frames[frames.length - 1] };
+  delete last.offset;
+  const done = () => {
+    if (options.fill === "none") return;
+    Object.assign(el.style, last);
+    for (const a of el.getAnimations?.() ?? []) if (a.playState === "finished") a.cancel();
+  };
+  try {
+    return animate(el, frames, { ...options, fill: options.fill === "none" ? "none" : "backwards" }).then(done, done);
+  } catch {
+    // A page with no Web Animations (a test's DOM): the end state, at once.
+    done();
+    return Promise.resolve();
+  }
+};
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
@@ -97,79 +126,109 @@ export default function App() {
     apply({ set: { path: "stokedAt", value: at } }, summary({ line: every((w) => w.stokes(myName)) }));
   };
 
-  // A clearing at night (§ 5.76): stars, a line of pines, stones round a
-  // fire that flickers in three layers and throws sparks, and the chat's
-  // people sitting in its light.
+  // ---- motion ---------------------------------------------------------------
+  // Someone sits: they pop up on their log. A log: thrown in on an arc, the
+  // fire flares and a fountain of sparks goes up.
+  const sceneRef = useRef(null), logRef = useRef(null);
+  useChanged(around.length, (n, before) => {
+    if (n <= before) return;
+    const seat = sceneRef.current?.querySelector(`[data-seat="${n - 1}"]`);
+    move(seat, [{ transform: "translateY(10px) scale(0.3)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 16 } });
+  });
+  useChanged(stokedAt, (t) => {
+    if (!t) return;
+    move(logRef.current, [{ transform: "translate(60px, -46px) rotate(-120deg)", opacity: 1 }, { transform: "translate(30px, -60px) rotate(-60deg)", opacity: 1, offset: 0.45 }, { transform: "translate(0, 0) rotate(0deg)", opacity: 1, offset: 0.9 }, { transform: "translate(0, 0)", opacity: 0 }], { duration: 700, easing: EASE.inOut, fill: "none" });
+    setTimeout(() => burst(sceneRef.current, { from: [0.5, 0.62], up: true, colors: ["#fde68a", "#fb923c", "#f97316", "#fef3c7"], count: 24, spread: 0.5 }), 560);
+  });
+
+  // A clearing at night (§ 5.76): the moon, two rows of pines, a ring of
+  // stones round a fire in three tongues, and the chat's people on logs in
+  // its light, warm on the side that faces it.
   const s = 0.55 + heat * 0.45;
+  const SKY = "radial-gradient(circle at 82% 16%, #fef9c3 0 5%, rgb(254 249 195 / 0.25) 5.5% 9%, transparent 9.5%), radial-gradient(circle at 12% 12%, #ffffff 0 0.6%, transparent 0.9%), radial-gradient(circle at 34% 22%, #ffffff 0 0.5%, transparent 0.8%), radial-gradient(circle at 58% 8%, #ffffff 0 0.6%, transparent 0.9%), radial-gradient(circle at 70% 30%, #ffffff 0 0.4%, transparent 0.7%), radial-gradient(circle at 24% 34%, #ffffff 0 0.4%, transparent 0.7%), linear-gradient(180deg, #0b1026, #1e1b4b 55%, #2a1840 72%, #0d0a1c 84%)";
   return (
-    <Scene theme="night">
+    <Scene theme="night" bg={SKY}>
       <style>{CSS}</style>
-      <Stack>
-        <Text variant="title" truncate>{dying ? w.dying : w.title}</Text>
-        <Fill>
-          <div className="cf" style={{ height: "100%" }}>
-            <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMax meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }} aria-hidden="true">
-              <defs>
-                <radialGradient id="cf-glow">
-                  <stop offset="0" stopColor="#fb923c" stopOpacity="0.75" />
-                  <stop offset="0.45" stopColor="#f97316" stopOpacity="0.28" />
-                  <stop offset="1" stopColor="#f97316" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <path d="M-60 88 L-50 70 L-40 88 L-34 64 L-22 88 L-12 72 L-2 88 L6 60 L18 88 L28 74 L38 88 L46 66 L58 88 L150 88 L156 68 L166 88 L174 58 L186 88 L194 72 L204 88 L212 62 L224 88 L234 74 L246 88 L260 88 L260 130 L-60 130 Z" fill="#0b0720" />
-              <rect x="-60" y="86" width="320" height="44" fill="#140d2e" />
-              <ellipse className="cf-glow" cx="100" cy="92" rx={46 * s} ry={30 * s} fill="url(#cf-glow)" />
-              {around.slice(0, SEATS.length).map((id, i) => {
-                const [x, y] = SEATS[i];
-                return (
-                  <g key={id}>
-                    <ellipse cx={x} cy={y + 8} rx="9" ry="2.5" fill="#000000" opacity="0.35" />
-                    <circle className="cf-lit" cx={x} cy={y} r="10" fill="none" stroke="#fdba74" strokeWidth="1.3" />
-                    <circle cx={x} cy={y} r="8.5" style={{ fill: accent(i) }} stroke="#1e1b4b" strokeWidth="1.2" />
-                    {photoOf(id)
-                      ? (
-                        <>
-                          <clipPath id={`cf-face-${i}`}><circle cx={x} cy={y} r="8" /></clipPath>
-                          <image href={photoOf(id)} x={x - 8} y={y - 8} width="16" height="16" preserveAspectRatio="xMidYMid slice" clipPath={`url(#cf-face-${i})`} />
-                        </>
-                      )
-                      : (
-                        <text x={x} y={y + 0.5} textAnchor="middle" dominantBaseline="central" fontSize="8.5" fontWeight="700" fill="#1e1b4b">
-                          {firstLetter(nameOf(id))}
-                        </text>
-                      )}
-                  </g>
-                );
-              })}
-              {[[84, 104], [95, 107], [108, 107], [118, 103], [79, 99], [122, 98]].map(([x, y], i) => (
-                <ellipse key={i} cx={x} cy={y} rx="6" ry="3.6" fill={i % 2 ? "#57534e" : "#78716c"} stroke="#1c1917" strokeWidth="0.8" />
-              ))}
-              <rect x="84" y="95" width="34" height="6" rx="3" fill="#78350f" stroke="#1c1917" strokeWidth="0.8" transform="rotate(-14 101 98)" />
-              <rect x="84" y="95" width="34" height="6" rx="3" fill="#92400e" stroke="#1c1917" strokeWidth="0.8" transform="rotate(14 101 98)" />
-              <g key={flare} className={flare ? "cf-flare" : undefined}>
-                <g transform={`translate(100 99) scale(${s}) translate(-100 -99)`}>
-                  <path className="cf-a" d="M100 44 C113 60 122 74 116 88 C112 98 88 98 84 88 C78 74 87 60 100 44 Z" fill="#ef4444" />
-                  <path className="cf-b" d="M100 56 C110 68 115 78 111 89 C108 96 92 96 89 89 C85 78 90 68 100 56 Z" fill="#f97316" />
-                  <path className="cf-c" d="M100 68 C106 76 109 82 106 90 C104 94 96 94 94 90 C91 82 94 76 100 68 Z" fill="#fde047" />
+      <div className="cf">
+        <div className="cf-head"><Text variant="title" truncate>{dying ? w.dying : w.title}</Text></div>
+        <div className="cf-stage" ref={sceneRef}>
+          <svg viewBox="22 24 156 96" preserveAspectRatio="xMidYMax meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }} aria-hidden="true">
+            <defs>
+              <radialGradient id="cf-glow">
+                <stop offset="0" stopColor="#fb923c" stopOpacity="0.8" />
+                <stop offset="0.45" stopColor="#f97316" stopOpacity="0.3" />
+                <stop offset="1" stopColor="#f97316" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="cf-ground" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#1f1535" />
+                <stop offset="1" stopColor="#0d0a1c" />
+              </linearGradient>
+            </defs>
+            <path d="M-80 80 L-70 58 L-60 80 L-52 50 L-40 80 L-30 62 L-20 80 L-8 46 L4 80 L14 60 L24 80 L34 52 L46 80 L58 64 L68 80 L132 80 L142 60 L152 80 L162 50 L174 80 L184 58 L194 80 L206 46 L218 80 L228 62 L240 80 L252 54 L264 80 L280 80 L280 120 L-80 120 Z" fill="#1b1340" />
+            <path d="M-80 90 L-66 64 L-54 90 L-44 70 L-30 90 L-20 58 L-6 90 L8 72 L20 90 L36 66 L50 90 L150 90 L162 64 L176 90 L188 70 L200 90 L212 56 L226 90 L240 68 L254 90 L280 90 L280 120 L-80 120 Z" fill="#0d0820" />
+            <rect x="-80" y="88" width="360" height="32" fill="url(#cf-ground)" />
+            <ellipse className="cf-glow" cx="100" cy="96" rx={56 * s} ry={30 * s} fill="url(#cf-glow)" />
+            {around.slice(0, SEATS.length).map((id, i) => {
+              const [x, y] = SEATS[i];
+              const left = x < 100;
+              return (
+                <g key={id} data-seat={i} style={{ transformBox: "fill-box", transformOrigin: "50% 100%" }}>
+                  <rect x={x - 11} y={y + 8} width="22" height="5" rx="2.5" fill="#78350f" stroke="#1c1917" strokeWidth="0.6" />
+                  <path d={`M${x - 8} ${y + 9} Q${x - 9} ${y - 2} ${x} ${y - 3} Q${x + 9} ${y - 2} ${x + 8} ${y + 9} Z`} fill="#1e1b4b" />
+                  <path d={`M${x - 8} ${y + 9} Q${x - 9} ${y - 2} ${x} ${y - 3} Q${x + 9} ${y - 2} ${x + 8} ${y + 9} Z`} fill={`url(#cf-lit-${left ? "r" : "l"})`} />
+                  <circle className="cf-lit" cx={x} cy={y - 10} r="8.4" fill="none" stroke="#fdba74" strokeWidth="1.2" />
+                  <circle cx={x} cy={y - 10} r="7.4" style={{ fill: accent(i) }} stroke="#1e1b4b" strokeWidth="1" />
+                  {photoOf(id)
+                    ? (
+                      <>
+                        <clipPath id={`cf-face-${i}`}><circle cx={x} cy={y - 10} r="7" /></clipPath>
+                        <image href={photoOf(id)} x={x - 7} y={y - 17} width="14" height="14" preserveAspectRatio="xMidYMid slice" clipPath={`url(#cf-face-${i})`} />
+                      </>
+                    )
+                    : (
+                      <text x={x} y={y - 9.5} textAnchor="middle" dominantBaseline="central" fontSize="7.5" fontWeight="700" fill="#1e1b4b" className="s-avatar">
+                        {firstLetter(nameOf(id))}
+                      </text>
+                    )}
                 </g>
+              );
+            })}
+            <defs>
+              <linearGradient id="cf-lit-r" x1="0" y1="0" x2="1" y2="0"><stop offset="0.4" stopColor="#fb923c" stopOpacity="0" /><stop offset="1" stopColor="#fb923c" stopOpacity="0.75" /></linearGradient>
+              <linearGradient id="cf-lit-l" x1="1" y1="0" x2="0" y2="0"><stop offset="0.4" stopColor="#fb923c" stopOpacity="0" /><stop offset="1" stopColor="#fb923c" stopOpacity="0.75" /></linearGradient>
+            </defs>
+            {[[82, 106], [93, 109], [107, 109], [118, 105], [77, 101], [123, 100]].map(([x, y], i) => (
+              <ellipse key={i} cx={x} cy={y} rx="6" ry="3.6" fill={i % 2 ? "#57534e" : "#78716c"} stroke="#1c1917" strokeWidth="0.8" />
+            ))}
+            <rect x="84" y="97" width="34" height="6" rx="3" fill="#78350f" stroke="#1c1917" strokeWidth="0.8" transform="rotate(-14 101 100)" />
+            <rect x="84" y="97" width="34" height="6" rx="3" fill="#92400e" stroke="#1c1917" strokeWidth="0.8" transform="rotate(14 101 100)" />
+            <g ref={logRef} style={{ opacity: 0, transformBox: "fill-box", transformOrigin: "50% 50%" }}>
+              <rect x="90" y="88" width="22" height="5" rx="2.5" fill="#a16207" stroke="#1c1917" strokeWidth="0.8" />
+            </g>
+            <g key={flare} className={flare ? "cf-flare" : undefined}>
+              <g transform={`translate(100 101) scale(${s}) translate(-100 -101)`}>
+                <path className="cf-a" d="M100 44 C113 60 122 74 116 90 C112 100 88 100 84 90 C78 74 87 60 100 44 Z" fill="#ef4444" />
+                <path className="cf-b" d="M100 56 C110 68 115 78 111 91 C108 98 92 98 89 91 C85 78 90 68 100 56 Z" fill="#f97316" />
+                <path className="cf-c" d="M100 68 C106 76 109 82 106 92 C104 96 96 96 94 92 C91 82 94 76 100 68 Z" fill="#fde047" />
+                <ellipse cx="100" cy="94" rx="9" ry="3" fill="#fef3c7" opacity="0.8" />
               </g>
-              {Array.from({ length: 8 }, (_, i) => (
-                <circle
-                  key={i} className="cf-spark" cx={96 + (i % 4) * 3} cy={74} r={i % 3 ? 1 : 1.4} fill="#fde68a"
-                  style={{ "--dx": `${((i * 7) % 13) - 6}px`, "--d": `${1.8 + (i % 3) * 0.5}s`, "--delay": `${-i * 0.37}s`, opacity: heat }}
-                />
-              ))}
-            </svg>
-          </div>
-        </Fill>
+            </g>
+            {Array.from({ length: 10 }, (_, i) => (
+              <circle
+                key={i} className="cf-spark" cx={95 + (i % 5) * 2.5} cy={74} r={i % 3 ? 1 : 1.4} fill="#fde68a"
+                style={{ "--dx": `${((i * 7) % 15) - 7}px`, "--d": `${1.8 + (i % 3) * 0.5}s`, "--delay": `${-i * 0.33}s`, opacity: heat }}
+              />
+            ))}
+          </svg>
+        </div>
         <Only in="expanded">
-          <Meta>{around.length ? w.around(around.map((id) => nameOf(id).split(" ")[0]).join(", ")) : w.nobody}</Meta>
+          <div className="cf-say">{around.length ? w.around(around.map((id) => nameOf(id).split(" ")[0]).join(", ")) : w.nobody}</div>
         </Only>
-        <Row between>
-          <Meta><Only in="row">{around.length ? w.count(around.length) : w.nobody}</Only></Meta>
+        <div className="cf-foot">
+          <div className="cf-say" style={{ flex: 1, textAlign: "left" }}><Only in="row">{around.length ? w.count(around.length) : w.nobody}</Only></div>
           {sitting ? <Button onPress={stoke}>{w.stoke}</Button> : <Button onPress={sit}>{w.sit}</Button>}
-        </Row>
-      </Stack>
+        </div>
+      </div>
     </Scene>
   );
 }

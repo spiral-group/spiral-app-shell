@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button } from "@spiral/ui";
+import { Scene, Text, Button } from "@spiral/ui";
+import { animate, EASE } from "@spiral/play";
 
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
@@ -38,53 +39,117 @@ const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => 
 const INK = "#1f2a1a"; // the LCD's own black
 const hearts = (n) => "♥".repeat(n) + "♡".repeat(4 - n);
 
+// `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
+// FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
+// measured 2026-11-13), and a tile stayed edge-on; so the motion holds its end
+// and this writes it to the element, then lets the finished motion go.
+const move = (el, frames, options = {}) => {
+  if (!el) return Promise.resolve();
+  const last = { ...frames[frames.length - 1] };
+  delete last.offset;
+  const done = () => {
+    if (options.fill === "none") return;
+    Object.assign(el.style, last);
+    for (const a of el.getAnimations?.() ?? []) if (a.playState === "finished") a.cancel();
+  };
+  try {
+    return animate(el, frames, { ...options, fill: options.fill === "none" ? "none" : "backwards" }).then(done, done);
+  } catch {
+    // A page with no Web Animations (a test's DOM): the end state, at once.
+    done();
+    return Promise.resolve();
+  }
+};
+
 const CSS = `
-.tg-walk, .tg-hop, .tg-egg, .tg-z, .tg-ball, .tg-chew, .tg-crack { transform-box: fill-box; }
-@keyframes tg-walk { 0%, 100% { transform: translateX(-14px); } 50% { transform: translateX(14px); } }
-@keyframes tg-hop { 0%, 60%, 100% { transform: translateY(0); } 75% { transform: translateY(-5px); } }
-@keyframes tg-egg { 0%, 70%, 100% { transform: rotate(0deg); } 78% { transform: rotate(-8deg); } 86% { transform: rotate(8deg); } 94% { transform: rotate(-4deg); } }
-@keyframes tg-z { 0% { transform: translate(0, 0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(8px, -16px); opacity: 0; } }
-@keyframes tg-ball { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-18px); } }
+.tg { display: flex; flex-direction: column; gap: clamp(4px, 1.6cqi, 8px); height: 100%; min-width: 0; }
+.tg > * { flex: none; min-width: 0; }
+.tg > .tg-toy { flex: 1 1 0; min-height: 0; }
+.tg-head { padding-right: 34px; min-width: 0; }
+.tg-toy { position: relative; min-height: 0; }
+.tg svg g, .tg svg path, .tg svg rect, .tg svg circle { transform-box: fill-box; }
+@keyframes tg-walk { 0%, 100% { transform: translateX(-10px); } 50% { transform: translateX(10px); } }
+@keyframes tg-hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes tg-turn { 0%, 49.9% { transform: scaleX(1); } 50%, 100% { transform: scaleX(-1); } }
+@keyframes tg-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.15); } }
+@keyframes tg-egg { 0%, 60%, 100% { transform: rotate(0deg); } 70% { transform: rotate(-10deg); } 80% { transform: rotate(10deg); } 90% { transform: rotate(-6deg); } }
+@keyframes tg-z { 0% { transform: translate(0, 0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(2px, -5px); opacity: 0; } }
+@keyframes tg-ball { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1px, -6px); } 50% { transform: translate(2px, 0); } 75% { transform: translate(1px, -4px); } }
+@keyframes tg-jump { 0%, 100% { transform: translateY(0); } 25%, 75% { transform: translateY(-3px); } 50% { transform: translateY(0); } }
+@keyframes tg-bite { 0% { transform: scaleX(1); } 33% { transform: scaleX(0.66); } 66% { transform: scaleX(0.33); } 100% { transform: scaleX(0); } }
 @keyframes tg-chew { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.4); } }
-@keyframes tg-crack { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
-.tg-walk { animation: tg-walk 7s ease-in-out infinite; }
-.tg-hop { transform-origin: 50% 100%; animation: tg-hop 1.3s ease-in-out infinite; }
-.tg-egg { transform-origin: 50% 100%; animation: tg-egg 2.4s ease-in-out infinite; }
-.tg-z { animation: tg-z 2.2s ease-out infinite; }
-.tg-ball { animation: tg-ball 0.55s ease-in-out infinite; }
-.tg-chew { transform-origin: center; animation: tg-chew 0.3s ease-in-out infinite; }
-.tg-crack { transform-origin: center; animation: tg-crack 0.9s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .tg-walk, .tg-hop, .tg-egg, .tg-z { animation: none; } }
+@keyframes tg-shard { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
+.tg-walk { animation: tg-walk 8s steps(16) infinite; }
+.tg-turn { transform-origin: 50% 50%; animation: tg-turn 8s steps(1) infinite; }
+.tg-hop { animation: tg-hop 0.9s steps(2) infinite; }
+.tg-face { transform-origin: 50% 40%; animation: tg-blink 4s steps(1) infinite; }
+.tg-egg { transform-origin: 50% 100%; animation: tg-egg 1.6s steps(6) infinite; }
+.tg-z { animation: tg-z 2.2s steps(5) infinite; }
+.tg-ball { animation: tg-ball 1.1s steps(8) infinite; }
+.tg-jump { animation: tg-jump 0.55s steps(4) infinite; }
+.tg-bite { transform-origin: 0 50%; animation: tg-bite 2s steps(3) both; }
+.tg-chew .tg-face { animation: tg-chew 0.3s steps(2) infinite; }
+.tg-shard { animation: tg-shard 0.9s cubic-bezier(0.2, 0.7, 0.4, 1) both; }
+.tg-btn { cursor: pointer; transition: transform 0.12s var(--s-ease-out); transform-origin: 50% 50%; }
+.tg-btn:active { transform: translateY(2px) scale(0.92); }
+.tg-say { text-align: center; font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.25; color: #134e4a; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-btns { display: flex; gap: 6px; }
+.tg-btns > div { flex: 1; display: grid; min-width: 0; }
+.tg .s-button--primary { background: #0d9488; color: #ffffff; font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .tg-walk, .tg-turn, .tg-hop, .tg-face, .tg-egg, .tg-z, .tg-ball, .tg-jump, .tg-chew .tg-face { animation: none; } }
 `;
 
-// The pet, drawn round its feet at (0, 0): bigger, with ears and a tail as it
-// grows; its face says how it is.
-const Pet = ({ stage, face, doing }) => {
-  const r = [13, 16, 19][stage];
-  const eyes = {
-    happy: <><path d={`M${-r * 0.5} ${-r * 1.1} q3 -4 6 0`} /><path d={`M${r * 0.5 - 6} ${-r * 1.1} q3 -4 6 0`} /></>,
-    sleep: <><path d={`M${-r * 0.5} ${-r * 1.08} h6`} /><path d={`M${r * 0.5 - 6} ${-r * 1.08} h6`} /></>,
-  }[face] ?? (
-    <>
-      <circle cx={-r * 0.38} cy={-r * 1.12} r="2.1" fill={INK} stroke="none" />
-      <circle cx={r * 0.38} cy={-r * 1.12} r="2.1" fill={INK} stroke="none" />
-    </>
-  );
-  const mouth = face === "sad" ? `M-4 ${-r * 0.62} q4 -3.5 8 0` : face === "sleep" ? `M-2 ${-r * 0.7} h4` : `M-4 ${-r * 0.72} q4 4 8 0`;
-  return (
-    <g stroke={INK} strokeWidth="2" strokeLinecap="round" fill="none">
-      {stage > 0 && <path d={`M${-r * 0.75} ${-r * 1.55} l-3 -${r * 0.55} l${r * 0.5} ${r * 0.25}`} fill={INK} />}
-      {stage > 0 && <path d={`M${r * 0.75} ${-r * 1.55} l3 -${r * 0.55} l${-r * 0.5} ${r * 0.25}`} fill={INK} />}
-      {stage > 1 && <path d={`M${-r} ${-r * 0.5} q-9 -2 -8 -11`} />}
-      <ellipse cx="0" cy={-r} rx={r} ry={r * 0.92} fill="#dfe6c4" />
-      {stage > 1 && <><path d={`M${-r * 0.5} -1 v2`} /><path d={`M${r * 0.5} -1 v2`} /></>}
-      {eyes}
-      <path className={doing === "eat" ? "tg-chew" : undefined} d={mouth} />
-      {face === "sad" && <path d={`M${r * 0.38 + 2} ${-r * 0.95} v3`} strokeWidth="1.4" />}
-      {doing === "eat" && <g transform={`translate(${r + 6} ${-r * 0.55})`} fill={INK}><path d="M-6 4 L0 -6 L6 4 Z" fill="#f8fafc" /><rect x="-4" y="0" width="8" height="4" fill={INK} stroke="none" /></g>}
-    </g>
-  );
+// Question 412: a real pixel pet. A mint egg-shaped toy on a keyring, a green
+// LCD with a 16-pixel pet that walks in steps, blinks, munches, chases a ball
+// and sleeps under its Zs, and three buttons that sink when pressed.
+const BODY = [
+  "......####......",
+  "....##....##....",
+  "...#........#...",
+  "..#..........#..",
+  "..#..........#..",
+  ".#............#.",
+  ".#............#.",
+  ".#............#.",
+  ".#............#.",
+  "..#..........#..",
+  "...##......##...",
+  ".....######.....",
+];
+const EARS = ["...#........#...", "..##........##..", "..#.#......#.#.."]; // rows -3…-1 when grown
+const FEET = ["....##....##....", "....##....##....", "..............##"]; // feet, and a tail on the last stage
+const FACES = {
+  plain: [[5, 5], [5, 6], [10, 5], [10, 6], [7, 8], [8, 8]],
+  happy: [[4, 6], [5, 5], [6, 6], [9, 6], [10, 5], [11, 6], [6, 8], [7, 9], [8, 9], [9, 8]],
+  sad: [[5, 5], [5, 6], [10, 5], [10, 6], [6, 9], [7, 8], [8, 8], [9, 9], [12, 7]],
+  sleep: [[4, 6], [5, 6], [6, 6], [9, 6], [10, 6], [11, 6], [7, 8], [8, 8]],
 };
+const EGG = [
+  "......####......",
+  "....##....##....",
+  "...#........#...",
+  "..#...#..#...#..",
+  "..#..#.##.#..#..",
+  ".#............#.",
+  ".#............#.",
+  ".#............#.",
+  "..#..........#..",
+  "...##......##...",
+  ".....######.....",
+];
+// Pixels as one path: a little square for every "#".
+const pixels = (rows, dy = 0) => rows.flatMap((row, y) => [...row].map((c, x) => (c === "#" ? `M${x} ${y + dy}h1v1h-1z` : ""))).join("");
+const dots = (list) => list.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join("");
+
+const Pet = ({ stage, face }) => (
+  <g>
+    {stage > 0 && <path d={pixels(EARS, -3).replace(/^/, "")} transform="translate(0 2)" fill={INK} />}
+    <path d={`${pixels(BODY)}`} fill={INK} />
+    <path d={pixels(BODY.map((row) => row.replace(/#(\.+)#/, (m, gap) => `#${"o".repeat(gap.length)}#`).replace(/[^o]/g, ".").replace(/o/g, "#")))} fill="#d9e4b4" opacity="0.6" />
+    {stage > 0 && <path d={pixels(stage > 1 ? FEET : FEET.slice(0, 2), 12)} fill={INK} />}
+    <g className="tg-face"><path d={dots(FACES[face] ?? FACES.plain)} fill={INK} /></g>
+  </g>
+);
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
@@ -139,76 +204,102 @@ export default function App() {
   };
 
   const title = born ? `${w.name} · ${night && !doing ? w.asleep : w.age(days)}` : w.egg;
+  const btnRef = useRef(null);
+  const tap = (what, i) => {
+    move(btnRef.current?.children[i], [{ transform: "translateY(3px) scale(0.9)" }, { transform: "none" }], { duration: 260, easing: EASE.out, fill: "none" });
+    act(what);
+  };
 
-  // A toy from the nineties on a sky (§ 5.76): a pink egg with a white
-  // bezel and a green LCD, the pet in the LCD's own black.
+  // A pastel desk (§ 5.76): the toy on its keyring, a green LCD, the pet in
+  // the LCD's own black, drawn pixel by pixel.
+  const DESK = "radial-gradient(circle, rgb(13 148 136 / 0.12) 1.5px, transparent 2px) 0 0 / 18px 18px, linear-gradient(180deg, #ecfeff, #fef3c7)";
+  const P = 2.6; // one LCD pixel, in the drawing's units
   return (
-    <Scene theme="sky">
+    <Scene theme="sky" bg={DESK}>
       <style>{CSS}</style>
-      <Stack>
-        <Text variant="title" truncate>{title}</Text>
-        <Fill>
-          <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "100%", display: "block" }} aria-hidden="true">
+      <div className="tg">
+        <div className="tg-head"><Text variant="title" truncate>{title}</Text></div>
+        <div className="tg-toy">
+          <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }} aria-hidden="true">
             <defs>
-              <linearGradient id="tg-shell" x1="0" y1="0" x2="0.3" y2="1">
-                <stop offset="0" stopColor="#f9a8d4" />
-                <stop offset="1" stopColor="#db2777" />
+              <linearGradient id="tg-shell" x1="0" y1="0" x2="0.4" y2="1">
+                <stop offset="0" stopColor="#99f6e4" />
+                <stop offset="1" stopColor="#0d9488" />
               </linearGradient>
               <linearGradient id="tg-lcd" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#cdd8a6" />
-                <stop offset="1" stopColor="#b3c28a" />
+                <stop offset="0" stopColor="#d4e2a8" />
+                <stop offset="1" stopColor="#b5c78a" />
               </linearGradient>
-              <pattern id="tg-px" width="3" height="3" patternUnits="userSpaceOnUse">
-                <path d="M0 0 H3 M0 0 V3" stroke={INK} strokeWidth="0.3" opacity="0.12" />
+              <pattern id="tg-px" width={P} height={P} patternUnits="userSpaceOnUse">
+                <path d={`M0 0 H${P} M0 0 V${P}`} stroke={INK} strokeWidth="0.25" opacity="0.14" />
               </pattern>
             </defs>
-            <path d="M100 8 C152 8 186 66 186 116 C186 166 148 196 100 196 C52 196 14 166 14 116 C14 66 48 8 100 8 Z" fill="url(#tg-shell)" stroke="#831843" strokeWidth="2.5" />
-            <ellipse cx="66" cy="44" rx="20" ry="11" fill="#ffffff" opacity="0.35" transform="rotate(-30 66 44)" />
-            <rect x="36" y="48" width="128" height="104" rx="18" fill="#fdf2f8" stroke="#831843" strokeWidth="2" />
-            <rect x="46" y="58" width="108" height="84" rx="8" fill="url(#tg-lcd)" stroke="#6b7a55" strokeWidth="1.5" />
-            <rect x="46" y="58" width="108" height="84" rx="8" fill="url(#tg-px)" />
-            <g transform="translate(100 136) scale(1.25)">
-              {!born ? (
-                <g className="tg-egg">
-                  <path d="M0 -38 C12 -38 20 -20 20 -10 C20 0 11 4 0 4 C-11 4 -20 0 -20 -10 C-20 -20 -12 -38 0 -38 Z" fill="#dfe6c4" stroke={INK} strokeWidth="2" />
-                  <path d="M-12 -18 l5 4 l5 -5 l5 5 l5 -4 l5 4" stroke={INK} strokeWidth="1.6" fill="none" strokeLinejoin="round" />
-                </g>
-              ) : (
-                <g className={doing || night || face === "sad" ? undefined : "tg-walk"}>
-                  <g className={night && !doing ? undefined : "tg-hop"}>
-                    <Pet stage={stage} face={face} doing={doing} />
-                  </g>
-                  {doing === "play" && <circle className="tg-ball" cx="30" cy="-6" r="6" fill="#f8fafc" stroke={INK} strokeWidth="2" />}
+            <circle cx="100" cy="6" r="9" fill="none" stroke="#a8a29e" strokeWidth="3" />
+            <path d="M100 16 C150 16 184 70 184 118 C184 166 148 194 100 194 C52 194 16 166 16 118 C16 70 50 16 100 16 Z" fill="url(#tg-shell)" stroke="#115e59" strokeWidth="2.5" />
+            <ellipse cx="62" cy="50" rx="20" ry="10" fill="#ffffff" opacity="0.4" transform="rotate(-32 62 50)" />
+            <rect x="38" y="52" width="124" height="100" rx="20" fill="#f0fdfa" stroke="#115e59" strokeWidth="2" />
+            <rect x="48" y="62" width="104" height="80" rx="8" fill="url(#tg-lcd)" stroke="#6b7a55" strokeWidth="1.5" />
+            <g opacity={night && !doing ? 0.55 : 1}>
+              {born > 0 && (
+                <g transform="translate(54 67)" fill={INK}>
+                  {Array.from({ length: 4 }, (_, i) => <path key={`f${i}`} transform={`translate(${i * 8} 0)`} d={i < food ? "M1 0h2v1h1v-1h2v1h1v2h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1v-2h1z" : "M1 0h2v1h-2zM4 0h2v1h-2zM0 1h1v2h-1zM6 1h1v2h-1zM1 3h1v1h-1zM5 3h1v1h-1zM2 4h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1z"} />)}
+                  {Array.from({ length: 4 }, (_, i) => <path key={`g${i}`} transform={`translate(${62 + i * 8} 0)`} d={i < fun ? "M3 0h1v2h2v1h-1v1h1v2h-1v-1h-2v-1h-1v1h-2v1h-1v-2h1v-1h-1v-1h2z" : "M3 0h1v1h-1zM0 2h2v1h-2zM5 2h2v1h-2zM1 4h1v1h-1zM5 4h1v1h-1z"} />)}
                 </g>
               )}
-              {doing === "hatch" && <g className="tg-crack"><path d="M-20 -10 C-20 -24 -10 -38 0 -38 C10 -38 20 -24 20 -10" fill="none" stroke={INK} strokeWidth="2" /></g>}
-              {night && !doing && born > 0 && (
-                <g stroke={INK} strokeWidth="1.8" fill="none" strokeLinejoin="round">
-                  <path className="tg-z" d="M18 -44 h6 l-6 7 h6" />
-                  <path className="tg-z" d="M28 -58 h8 l-8 9 h8" style={{ animationDelay: "-1.1s" }} />
+              <g transform={`translate(${100 - 8 * P} ${84})`}>
+                <g transform={`scale(${P})`}>
+                  {!born ? (
+                    <g className="tg-egg"><path d={pixels(EGG, 3)} fill={INK} /></g>
+                  ) : (
+                    <g className={doing || night || face === "sad" ? undefined : "tg-walk"}>
+                      <g className={doing || night || face === "sad" ? undefined : "tg-turn"}>
+                        <g className={doing === "play" ? "tg-jump" : night && !doing ? undefined : doing === "eat" ? "tg-chew" : "tg-hop"}>
+                          <Pet stage={stage} face={face} />
+                        </g>
+                      </g>
+                    </g>
+                  )}
+                  {doing === "eat" && <g transform="translate(17 7)"><g className="tg-bite"><path d="M1 0h3v1h1v1h1v2h-6v-2h1z M0 4h6v1h-6z" fill={INK} /></g></g>}
+                  {doing === "play" && <g transform="translate(19 9)"><g className="tg-ball"><path d="M1 0h2v1h1v2h-1v1h-2v-1h-1v-2h1z" fill={INK} /></g></g>}
+                  {doing === "hatch" && [[-6, -8, -90], [6, -9, 120], [-8, 2, -160], [8, 1, 140]].map(([dx, dy, r], i) => (
+                    <path key={i} className="tg-shard" d={`M${4 + i * 2} ${3 + (i % 2) * 2}h3v1h-1v1h-2z`} fill={INK} style={{ "--dx": `${dx}px`, "--dy": `${dy}px`, "--r": `${r}deg` }} />
+                  ))}
+                  {night && !doing && born > 0 && (
+                    <g fill={INK}>
+                      <path className="tg-z" d="M14 -2h3v1h-1v1h-1v1h2v1h-3v-1h1v-1h1v-1h-2z" />
+                      <path className="tg-z" d="M18 -6h3v1h-1v1h-1v1h2v1h-3v-1h1v-1h1v-1h-2z" style={{ animationDelay: "-1.1s" }} />
+                    </g>
+                  )}
+                </g>
+              </g>
+              {wants && (
+                <g transform="translate(130 82)">
+                  <rect x="-10" y="-9" width="20" height="18" rx="4" fill="#ecf3cf" stroke={INK} strokeWidth="1.4" />
+                  <g transform={`translate(-6 -5) scale(1.6)`} fill={INK}>
+                    {wants === "food" ? <path d="M1 0h3v1h1v1h1v2h-6v-2h1z M0 4h6v1h-6z" /> : <path d="M1 0h2v1h1v2h-1v1h-2v-1h-1v-2h1z" />}
+                  </g>
                 </g>
               )}
             </g>
-            {wants && (
-              <g transform="translate(138 74)">
-                <rect x="-13" y="-11" width="26" height="22" rx="6" fill="#f8fafc" stroke={INK} strokeWidth="1.6" />
-                {wants === "food"
-                  ? <><path d="M-6 5 L0 -6 L6 5 Z" fill="#f8fafc" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" /><rect x="-4.5" y="1" width="9" height="4" fill={INK} /></>
-                  : <><circle cx="0" cy="0" r="6" fill="#f8fafc" stroke={INK} strokeWidth="1.6" /><path d="M-6 0 H6 M0 -6 V6" stroke={INK} strokeWidth="1.2" /></>}
-              </g>
-            )}
-            {[["feed", 70, 170], ["hatch", 100, 176], ["play", 130, 170]].map(([what, x, y]) => (
-              <circle key={what} cx={x} cy={y} r="9" fill="#fde68a" stroke="#831843" strokeWidth="2" onClick={() => act(born ? (what === "hatch" ? "feed" : what) : "hatch")} />
-            ))}
+            <rect x="48" y="62" width="104" height="80" rx="8" fill="url(#tg-px)" />
+            <g ref={btnRef}>
+              {[["feed", 70, 170], ["hatch", 100, 176], ["play", 130, 170]].map(([what, x, y], i) => (
+                <g key={what} className="tg-btn" onClick={() => tap(born ? (what === "hatch" ? "feed" : what) : "hatch", i)}>
+                  <circle cx={x} cy={y + 2} r="9" fill="#115e59" />
+                  <circle cx={x} cy={y} r="9" fill={["#fda4af", "#fde68a", "#a5b4fc"][i]} stroke="#115e59" strokeWidth="2" />
+                  <circle cx={x - 3} cy={y - 3} r="2.5" fill="#ffffff" opacity="0.6" />
+                </g>
+              ))}
+            </g>
           </svg>
-        </Fill>
-        <Meta>{born ? `${w.food} ${hearts(food)} · ${w.fun} ${hearts(fun)}` : w.eggHint}</Meta>
-        <Row>
+        </div>
+        <div className="tg-say">{born ? `${w.food} ${hearts(food)} · ${w.fun} ${hearts(fun)}` : w.eggHint}</div>
+        <div className="tg-btns">
           {born
-            ? <><Button onPress={() => act("feed")}>{w.feed}</Button><Button variant="secondary" onPress={() => act("play")}>{w.play}</Button></>
-            : <Button onPress={() => act("hatch")}>{w.hatch}</Button>}
-        </Row>
-      </Stack>
+            ? <><div><Button onPress={() => act("feed")}>{w.feed}</Button></div><div><Button variant="secondary" onPress={() => act("play")}>{w.play}</Button></div></>
+            : <div><Button onPress={() => act("hatch")}>{w.hatch}</Button></div>}
+        </div>
+      </div>
     </Scene>
   );
 }

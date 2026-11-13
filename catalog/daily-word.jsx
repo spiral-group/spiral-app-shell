@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Spiral, useSharedState, useOwnState, useRoomMembers, useSpiralContext, useNow, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button, Input, List, Avatar, Only } from "@spiral/ui";
+import { Scene, Text, Button, Input, Avatar, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const TRIES = 7;
 const LETTERS = 5;
@@ -65,15 +66,89 @@ const compare = (guess, target) => {
   return { place, away };
 };
 
+// `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
+// FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
+// measured 2026-11-13), and a tile stayed edge-on; so the motion holds its end
+// and this writes it to the element, then lets the finished motion go.
+const move = (el, frames, options = {}) => {
+  if (!el) return Promise.resolve();
+  const last = { ...frames[frames.length - 1] };
+  delete last.offset;
+  const done = () => {
+    if (options.fill === "none") return;
+    Object.assign(el.style, last);
+    for (const a of el.getAnimations?.() ?? []) if (a.playState === "finished") a.cancel();
+  };
+  try {
+    return animate(el, frames, { ...options, fill: options.fill === "none" ? "none" : "backwards" }).then(done, done);
+  } catch {
+    // A page with no Web Animations (a test's DOM): the end state, at once.
+    done();
+    return Promise.resolve();
+  }
+};
+
+// Question 412: paper lanterns over the rooftops at dusk. Each letter is a
+// lantern on a string that sways a little; a letter found in its place lights
+// its lantern with a warm glow; the tries are paper slips below.
+const DUSK = "radial-gradient(120% 60% at 50% 100%, rgb(251 146 60 / 0.55), transparent 60%), linear-gradient(180deg, #1e1b4b 0%, #4c1d95 55%, #9d174d 100%)";
+const ROOFS = "M0 100V62h14V48l10-8 10 8v14h12V54h16v-8h6v8h8v46zM86 100V58l14-12 14 12v42zM120 100V66h18V50h4v16h10v34zM158 100V56h10l8-10 8 10h8v44zM198 100V64h20V52h12v48z";
 const CSS = `
-.dw-string { display: flex; justify-content: space-around; padding: 8px 4px 0; background: linear-gradient(rgb(254 243 199 / 0.5), rgb(254 243 199 / 0.5)) top / 100% 2px no-repeat; }
-.dw-lantern { position: relative; width: 17%; aspect-ratio: 4 / 5; border-radius: 40% 40% 46% 46%; display: flex; align-items: center; justify-content: center; font-size: clamp(16px, 8cqmin, 34px); font-weight: 800; text-transform: uppercase; background: #27304f; color: #94a3b8; box-shadow: inset 0 0 0 2px #475569; }
-.dw-lantern::before { content: ""; position: absolute; top: -8px; left: 50%; width: 2px; height: 8px; background: rgb(254 243 199 / 0.5); }
-.dw-lit { background: radial-gradient(circle at 50% 45%, #fff7c2, #fbbf24 60%, #d97706); color: #431407; box-shadow: 0 0 12px 3px rgb(251 191 36 / 0.7); }
-.dw-try { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.2; }
-.dw-try b { letter-spacing: 0.08em; text-transform: uppercase; }
-.dw-near { display: flex; flex-wrap: wrap; gap: 4px; }
+.dw { display: flex; flex-direction: column; gap: clamp(4px, 1.8cqi, 9px); height: 100%; min-width: 0; position: relative; }
+.dw > * { flex: none; min-width: 0; }
+.dw > .dw-tries { flex: 1 1 0; min-height: 0; }
+.dw-roofs { position: absolute; left: -12px; bottom: -12px; width: calc(100% + 24px); height: 26%; pointer-events: none; opacity: 0.55; }
+.dw > :not(.dw-roofs) { position: relative; }
+.dw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 34px; min-width: 0; }
+.dw-head > :first-child { min-width: 0; }
+.dw-chip { flex: none; font-weight: 800; font-size: clamp(12px, 3.8cqi, 15px); padding: 2px 10px; border-radius: 999px; background: rgb(0 0 0 / 0.3); color: #fde68a; font-variant-numeric: tabular-nums; }
+.dw-string { position: relative; display: flex; justify-content: space-around; padding-top: 10px; overflow-x: clip; }
+.dw-string::before { content: ""; position: absolute; left: -6px; right: -6px; top: 2px; height: 14px; border-top: 2px solid rgb(254 243 199 / 0.55); border-radius: 50% / 100% 100% 0 0; transform: scaleY(-1); }
+.dw-lantern { position: relative; width: 17%; aspect-ratio: 3 / 4; transform-origin: 50% -8px; animation: dw-sway 3.2s var(--s-ease-in-out) infinite alternate; animation-delay: calc(var(--i) * -0.6s); }
+.dw-lantern::before { content: ""; position: absolute; top: -10px; left: 50%; width: 2px; height: 10px; background: rgb(254 243 199 / 0.55); }
+@keyframes dw-sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+.dw-lantern svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.dw-glow { position: absolute; inset: -30%; border-radius: 50%; background: radial-gradient(circle, rgb(251 191 36 / 0.7), transparent 65%); opacity: 0; pointer-events: none; }
+.dw-lit .dw-glow { opacity: 1; }
+.dw-letter { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: clamp(16px, 8cqmin, 34px); text-transform: uppercase; color: rgb(254 243 199 / 0.85); }
+.dw-lit .dw-letter { color: #431407; }
+.dw-tries { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 0; overflow: hidden; }
+.dw-try { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 10px; border-radius: 8px; background: rgb(254 243 199 / 0.92); color: #431407; font-size: clamp(12px, 3.8cqi, 15px); line-height: 1.2; transform: rotate(var(--tilt, 0deg)); box-shadow: 0 2px 6px rgb(0 0 0 / 0.3); }
+.dw-try b { letter-spacing: 0.12em; text-transform: uppercase; }
+.dw-try span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dw-say { font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.25; text-align: center; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.25em; }
+.dw-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.dw-row > :first-child { flex: 1; min-width: 0; }
+.dw-row > .s-button { flex: none; }
+.dw .s-button--primary { background: #fbbf24; color: #431407; font-weight: 800; }
+.dw-room { display: flex; flex-direction: column; gap: 5px; }
+.dw-who { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 12px; background: rgb(0 0 0 / 0.25); }
+.dw-who b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.dw-who em { font-style: normal; color: #fde68a; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .dw-lantern { animation: none; } }
 `;
+
+// A paper lantern: ribs, a cap and a tassel; warm when lit.
+const Lantern = ({ i, shown, lit, label }) => (
+  <div className={`dw-lantern${lit ? " dw-lit" : ""}`} style={{ "--i": i }} aria-label={label}>
+    <div className="dw-glow" />
+    <svg viewBox="0 0 60 80" aria-hidden="true">
+      <defs>
+        <radialGradient id={`dw-l${i}`} cx="50%" cy="45%" r="60%">
+          <stop offset="0" stopColor={lit ? "#fff7c2" : "#9f1239"} />
+          <stop offset="0.6" stopColor={lit ? "#fbbf24" : "#7f1d1d"} />
+          <stop offset="1" stopColor={lit ? "#d97706" : "#4c0519"} />
+        </radialGradient>
+      </defs>
+      <rect x="20" y="2" width="20" height="7" rx="2" fill="#1f2937" />
+      <ellipse cx="30" cy="40" rx="27" ry="31" fill={`url(#dw-l${i})`} />
+      <path d="M30 9v62M16 13q-10 27 0 54M44 13q10 27 0 54" stroke={lit ? "rgb(180 83 9 / 0.45)" : "rgb(0 0 0 / 0.3)"} strokeWidth="1.5" fill="none" />
+      <rect x="20" y="70" width="20" height="6" rx="2" fill="#1f2937" />
+      <path d="M30 76v4" stroke="#b91c1c" strokeWidth="3" />
+    </svg>
+    <span className="dw-letter">{shown}</span>
+  </div>
+);
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
@@ -195,64 +270,76 @@ export default function App() {
     : solved.length ? w.got(first(solved[0].id), solved[0].n)
     : w.rule);
 
+  // ---- motion ---------------------------------------------------------------
+  const stringRef = useRef(null), triesRef = useRef(null), sayRef = useRef(null), rootRef = useRef(null);
+  const litKey = Array.from({ length: LETTERS }, (_, i) => ((finished ? [...target][i] : lit[i]) && (won || lit[i]) ? "1" : "0")).join("");
+  // A lantern catches: its glow blooms and its letter pops, one after another.
+  useChanged(litKey, (now, before) => {
+    [...now].forEach((c, i) => {
+      if (c !== "1" || before[i] === "1") return;
+      const el = stringRef.current?.children[i];
+      move(el?.querySelector(".dw-glow"), [{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "none" }], { duration: 600, delay: i * 90, easing: EASE.out });
+      move(el?.querySelector(".dw-letter"), [{ opacity: 0, transform: "scale(0.3)" }, { opacity: 1, transform: "none" }], { easing: { stiffness: 420, damping: 16 }, delay: i * 90 });
+    });
+  });
+  // A new slip drops in; a refusal shakes the line.
+  useChanged(results.length, (n, before) => {
+    if (n <= before) return;
+    const slips = triesRef.current?.querySelectorAll(".dw-try") ?? [];
+    move(slips[slips.length - 1], [{ opacity: 0, transform: "translateY(-12px) rotate(-4deg)" }, { opacity: 1, transform: "rotate(var(--tilt, 0deg))" }], { easing: { stiffness: 320, damping: 20 } });
+  });
+  useChanged(note, (now) => {
+    if (now) move(sayRef.current, [{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 300, easing: EASE.inOut, fill: "none" });
+  });
+  useChanged(finished && won ? "won" : "", (now) => { if (now) burst(rootRef.current, { from: [0.5, 0.3], colors: ["#fbbf24", "#fde68a", "#f97316", "#fef3c7"], count: 30 }); });
+
+  const slip = (r, i, long) => (
+    <div key={r.g} className="dw-try" style={{ "--tilt": `${(i % 2 ? 1 : -1) * 0.8}deg` }}><b>{r.g}</b><span>{long ? `🏮 ${r.place} ${w.place} · ✦ ${r.away} ${w.away}` : `🏮 ${r.place} · ✦ ${r.away}`}</span></div>
+  );
+
   // Lanterns on a string at dusk (§ 5.76): one per letter. Only a letter found
   // in its place lights one; how close the rest are is a number, not a colour.
   return (
-    <Scene theme="night">
+    <Scene theme="night" bg={DUSK}>
       <style>{CSS}</style>
-      <Stack>
-        <Row between>
+      <div className="dw" ref={rootRef}>
+        <svg className="dw-roofs" viewBox="0 0 230 100" preserveAspectRatio="none" aria-hidden="true"><path d={ROOFS} fill="#1e1b4b" /></svg>
+        <div className="dw-head">
           <Text variant="title" truncate>{finished ? (won ? w.won(used) : w.lost(target)) : w.title}</Text>
-          <span className="s-chip" style={{ marginRight: 34, flex: "none" }}>{`${used}/${TRIES}`}</span>
-        </Row>
-        <div className="dw-string">
+          <span className="dw-chip">{`${used}/${TRIES}`}</span>
+        </div>
+        <div className="dw-string" ref={stringRef}>
           {Array.from({ length: LETTERS }, (_, i) => {
             const shown = finished ? [...target][i] : lit[i];
-            return <div key={i} className={`dw-lantern${shown && (won || lit[i]) ? " dw-lit" : ""}`} aria-label={w.lantern(i + 1, lit[i])}>{shown ?? ""}</div>;
+            return <Lantern key={i} i={i} shown={shown ?? ""} lit={Boolean(shown && (won || lit[i]))} label={w.lantern(i + 1, lit[i])} />;
           })}
         </div>
-        <Fill>
-          <Stack gap={4}>
-            <Only in="row">
-              {results.slice(-2).map((r) => (
-                <div key={r.g} className="dw-try"><b>{r.g}</b><span>{`🏮 ${r.place} · ✦ ${r.away}`}</span></div>
-              ))}
-            </Only>
-            <Only in="expanded">
-              {results.map((r) => (
-                <div key={r.g} className="dw-try"><b>{r.g}</b><span>{`🏮 ${r.place} ${w.place} · ✦ ${r.away} ${w.away}`}</span></div>
-              ))}
-              {near.length > 0 && !finished && <Meta>{w.elseIn}: {near.join(" ").toUpperCase()}</Meta>}
-            </Only>
-          </Stack>
-        </Fill>
-        <Meta truncate>{line}</Meta>
-        {!finished && !another && (
-          <div onKeyDown={(e) => { if (e.key === "Enter") tryIt(); }}>
-            <Row gap={6}>
-              <div style={{ flex: 1, minWidth: 0 }}><Input value={draft} onChange={(v) => { setDraft(v.slice(0, LETTERS + 2)); setNote(""); }} placeholder={w.word} disabled={!ready} /></div>
-              <Button onPress={tryIt} disabled={!draft.trim() || !ready}>{w.send}</Button>
-            </Row>
+        <div className="dw-tries" ref={triesRef}>
+          <Only in="row">{results.slice(-2).map((r, i) => slip(r, i, false))}</Only>
+          <Only in="expanded">
+            {results.map((r, i) => slip(r, i, true))}
+            {near.length > 0 && !finished && <div className="dw-say">{w.elseIn}: {near.join(" ").toUpperCase()}</div>}
+          </Only>
+        </div>
+        <div className="dw-say" ref={sayRef}>{line}</div>
+        {!finished && !another ? (
+          <div onKeyDown={(e) => { if (e.key === "Enter") tryIt(); }} className="dw-row">
+            <div><Input value={draft} onChange={(v) => { setDraft(v.slice(0, LETTERS + 2)); setNote(""); }} placeholder={w.word} disabled={!ready} /></div>
+            <Button onPress={tryIt} disabled={!draft.trim() || !ready}>{w.send}</Button>
           </div>
-        )}
+        ) : <div />}
         <Only in="expanded">
-          <Meta>{w.room}</Meta>
-          {board.length === 0 ? <Meta>{w.none}</Meta> : (
-            <List items={board} keyOf={(b) => b.id} separated expandedMax={8}>
-              {(b) => (
-                <Row between>
-                  <Row style={{ flex: 1, minWidth: 0 }}>
-                    <Avatar name={b.m?.displayName ?? first(b.id)} userId={b.id} src={b.m?.avatarUrl} size={28} />
-                    <div style={{ flex: 1, minWidth: 0 }}><Text variant="body" truncate>{first(b.id)}</Text></div>
-                  </Row>
-                  <Meta>{b.ok ? w.done(b.n) : b.end ? w.out : w.playing(b.n)}</Meta>
-                </Row>
-              )}
-            </List>
+          <div className="dw-say">{w.room}</div>
+          {board.length === 0 ? <div className="dw-say">{w.none}</div> : (
+            <div className="dw-room">
+              {board.slice(0, 8).map((b) => (
+                <div key={b.id} className="dw-who"><Avatar name={b.m?.displayName ?? first(b.id)} userId={b.id} src={b.m?.avatarUrl} size={26} /><b>{first(b.id)}</b><em>{b.ok ? w.done(b.n) : b.end ? w.out : w.playing(b.n)}</em></div>
+              ))}
+            </div>
           )}
-          {streak > 0 && <Meta>{w.streak(streak)}</Meta>}
+          {streak > 0 && <div className="dw-say">{w.streak(streak)}</div>}
         </Only>
-      </Stack>
+      </div>
     </Scene>
   );
 }

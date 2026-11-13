@@ -1,0 +1,100 @@
+{
+  "uk": {
+    "round": 1,
+    "setter": "@vasylyna:example.org",
+    "len": 6,
+    "lang": "uk",
+    "at": "@now-240000",
+    "ans": {
+      "а": [
+        1,
+        5
+      ],
+      "о": [],
+      "т": [
+        4
+      ],
+      "і": [],
+      "у": []
+    },
+    "tried": {
+      "а": "@alice:example.org",
+      "о": "@svetlana:example.org",
+      "т": "@alice:example.org",
+      "і": "@svetlana:example.org",
+      "у": "@alice:example.org"
+    },
+    "by": {
+      "@vasylyna:example.org": {
+        "sealed": {
+          "s1": "9f2c4be1a07d58e36c1f0b9a4d2e7c853a6b1f0e9d8c7b6a5f4e3d2c1b0a9f8e"
+        }
+      }
+    }
+  },
+  "ru": {
+    "round": 1,
+    "setter": "@vasylyna:example.org",
+    "len": 6,
+    "lang": "ru",
+    "at": "@now-240000",
+    "ans": {
+      "а": [
+        1,
+        5
+      ],
+      "о": [],
+      "т": [
+        4
+      ],
+      "и": [],
+      "у": []
+    },
+    "tried": {
+      "а": "@alice:example.org",
+      "о": "@svetlana:example.org",
+      "т": "@alice:example.org",
+      "и": "@svetlana:example.org",
+      "у": "@alice:example.org"
+    },
+    "by": {
+      "@vasylyna:example.org": {
+        "sealed": {
+          "s1": "9f2c4be1a07d58e36c1f0b9a4d2e7c853a6b1f0e9d8c7b6a5f4e3d2c1b0a9f8e"
+        }
+      }
+    }
+  },
+  "en": {
+    "round": 1,
+    "setter": "@vasylyna:example.org",
+    "len": 6,
+    "lang": "en",
+    "at": "@now-240000",
+    "ans": {
+      "o": [
+        1
+      ],
+      "a": [],
+      "k": [
+        3
+      ],
+      "i": [],
+      "u": []
+    },
+    "tried": {
+      "o": "@alice:example.org",
+      "a": "@svetlana:example.org",
+      "k": "@alice:example.org",
+      "i": "@svetlana:example.org",
+      "u": "@alice:example.org"
+    },
+    "by": {
+      "@vasylyna:example.org": {
+        "sealed": {
+          "s1": "9f2c4be1a07d58e36c1f0b9a4d2e7c853a6b1f0e9d8c7b6a5f4e3d2c1b0a9f8e"
+        }
+      }
+    }
+  }
+}

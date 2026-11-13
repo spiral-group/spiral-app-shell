@@ -32,6 +32,8 @@ export default React;
 export {
   useState,
   useEffect,
+  // An entrance that must start before the first paint (question 412).
+  useLayoutEffect,
   useMemo,
   useCallback,
   useRef,

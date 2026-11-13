@@ -1,0 +1,8 @@
+{
+  "by": {
+    "@vasylyna:example.org": { "sat": "@now-5400000" },
+    "@svetlana:example.org": { "sat": "@now-2700000" },
+    "@alice:example.org": { "sat": "@now-900000" }
+  },
+  "stokedAt": "@now-1800000"
+}

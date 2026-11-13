@@ -1,0 +1,7 @@
+{
+  "by": {
+    "@alice:example.org": { "a0": 1 },
+    "@vasylyna:example.org": { "a0": 1, "a1": 2, "a2": 0 },
+    "@svetlana:example.org": { "a0": 1, "a1": 0, "a2": 0 }
+  }
+}

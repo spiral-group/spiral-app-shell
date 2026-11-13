@@ -1,0 +1,92 @@
+{
+  "uk": {
+    "items": [
+      {
+        "id": "m1lk0001",
+        "text": "Молоко",
+        "by": "@alice:example.org"
+      },
+      {
+        "id": "br3ad002",
+        "text": "Хліб",
+        "by": "@vasylyna:example.org"
+      },
+      {
+        "id": "app1e003",
+        "text": "Яблука",
+        "by": "@svetlana:example.org"
+      },
+      {
+        "id": "ch33se04",
+        "text": "Сир",
+        "by": "@alice:example.org"
+      }
+    ],
+    "done": {
+      "m1lk0001": "@vasylyna:example.org"
+    },
+    "for": {
+      "app1e003": "@svetlana:example.org"
+    }
+  },
+  "ru": {
+    "items": [
+      {
+        "id": "m1lk0001",
+        "text": "Молоко",
+        "by": "@alice:example.org"
+      },
+      {
+        "id": "br3ad002",
+        "text": "Хлеб",
+        "by": "@vasylyna:example.org"
+      },
+      {
+        "id": "app1e003",
+        "text": "Яблоки",
+        "by": "@svetlana:example.org"
+      },
+      {
+        "id": "ch33se04",
+        "text": "Сыр",
+        "by": "@alice:example.org"
+      }
+    ],
+    "done": {
+      "m1lk0001": "@vasylyna:example.org"
+    },
+    "for": {
+      "app1e003": "@svetlana:example.org"
+    }
+  },
+  "en": {
+    "items": [
+      {
+        "id": "m1lk0001",
+        "text": "Milk",
+        "by": "@alice:example.org"
+      },
+      {
+        "id": "br3ad002",
+        "text": "Bread",
+        "by": "@vasylyna:example.org"
+      },
+      {
+        "id": "app1e003",
+        "text": "Apples",
+        "by": "@svetlana:example.org"
+      },
+      {
+        "id": "ch33se04",
+        "text": "Cheese",
+        "by": "@alice:example.org"
+      }
+    ],
+    "done": {
+      "m1lk0001": "@vasylyna:example.org"
+    },
+    "for": {
+      "app1e003": "@svetlana:example.org"
+    }
+  }
+}

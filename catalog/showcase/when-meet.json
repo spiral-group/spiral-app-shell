@@ -1,0 +1,7 @@
+{
+  "by": {
+    "@alice:example.org": { "free": ["@date+1|evening", "@date+2|evening", "@date+3|day", "@date+4|morning"] },
+    "@vasylyna:example.org": { "free": ["@date+2|evening", "@date+3|day", "@date+3|evening", "@date+1|morning"] },
+    "@svetlana:example.org": { "free": ["@date+2|evening", "@date+2|day", "@date+4|evening"] }
+  }
+}

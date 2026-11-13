@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Text, Button, Row, Stack, Square, Meta, Only, accent } from "@spiral/ui";
+import { Scene, Text, Button, Row, Stack, Square, Meta, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const N = 3; // boxes per side: a 4 × 4 field of dots, a game of 24 lines
 
@@ -12,30 +13,35 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 const WORDS = {
   uk: {
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, s) => `Ходить ${n} (${s})`, plays: (n, s) => `${n} грає ${s}`, playAs: (s) => `Грати ${s}`, You: "Ви", side: { A: "сині", B: "рожеві" }, by: { A: "синім", B: "рожевим" },
     title: "Крапки й квадрати", yours: "Ваш хід", yoursAgain: "Квадрат! Ваш хід знову",
     turn: (n) => `Хід · ${n}`, again: (n) => `${n} ходить ще раз`, open: "Хід · місце вільне",
     won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`, draw: "Нічия",
     drew: (n) => `${n} проводить лінію`, boxed: (n, k) => `${n} закриває квадрат${k > 1 ? " ×" + k : ""}`,
-    newGame: "Нова гра", fresh: "Нова гра", take: "Проведіть лінію — і ви в грі", rule: "Хто закриє квадрат, ходить ще раз",
+    you: "ви", newGame: "Нова гра", fresh: "Нова гра", take: "Проведіть лінію — і ви в грі", rule: "Хто закриє квадрат, ходить ще раз",
   },
   ru: {
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, s) => `Ходит ${n} (${s})`, plays: (n, s) => `${n} играет ${s}`, playAs: (s) => `Играть ${s}`, You: "Вы", side: { A: "синие", B: "розовые" }, by: { A: "синим", B: "розовым" },
     title: "Точки и квадраты", yours: "Ваш ход", yoursAgain: "Квадрат! Снова ваш ход",
     turn: (n) => `Ход · ${n}`, again: (n) => `${n} ходит ещё раз`, open: "Ход · место свободно",
     won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`, draw: "Ничья",
     drew: (n) => `${n} проводит линию`, boxed: (n, k) => `${n} закрывает квадрат${k > 1 ? " ×" + k : ""}`,
-    newGame: "Новая игра", fresh: "Новая игра", take: "Проведите линию — и вы в игре", rule: "Кто закроет квадрат, ходит ещё раз",
+    you: "вы", newGame: "Новая игра", fresh: "Новая игра", take: "Проведите линию — и вы в игре", rule: "Кто закроет квадрат, ходит ещё раз",
   },
   en: {
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, s) => `${n} to move (${s})`, plays: (n, s) => `${n} plays ${s}`, playAs: (s) => `Play ${s}`, You: "You", side: { A: "Blue", B: "Pink" }, by: { A: "Blue", B: "Pink" },
     title: "Dots and boxes", yours: "Your move", yoursAgain: "Box! Your move again",
     turn: (n) => `${n} to move`, again: (n) => `${n} goes again`, open: "Next move · seat open",
     won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`, draw: "Draw",
     drew: (n) => `${n} draws a line`, boxed: (n, k) => `${n} closes a box${k > 1 ? " ×" + k : ""}`,
-    newGame: "New game", fresh: "New game", take: "Draw a line to play", rule: "Close a box and you go again",
+    you: "you", newGame: "New game", fresh: "New game", take: "Draw a line to play", rule: "Close a box and you go again",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
+// A side's name as a button says it: «Світлі», not «світлі».
+const up = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
 
 // A line is "h-r-c" (r 0…N, c 0…N-1) or "v-r-c" (r 0…N-1, c 0…N); a box is
@@ -77,6 +83,33 @@ const replay = (moves, who) => {
 
 // A box's letter, in the picture. By code point: `name[0]` is half a glyph
 // when a name starts with an emoji.
+// The look: chalk on a slate. Pegs with a shine and a shadow, each line in
+// the chalk of whoever drew it, a closed box filled in that colour with the
+// owner's initial; a line is drawn from its first peg to its second.
+const CHALK = { A: "#7dd3fc", B: "#fda4af" };
+const CSS = `
+.dt-line { transform-box: fill-box; }
+.dt-box { transform-box: fill-box; transform-origin: 50% 50%; }
+.dt-foot { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.dt-chip { flex: 0 1 auto; min-width: 0; max-width: 38%; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 999px; background: rgb(255 255 255 / 0.07); font-size: clamp(12px, 4cqmin, 15px); font-weight: 700; color: var(--s-fg); opacity: 0.66; transition: opacity 0.3s var(--s-ease-out), background 0.3s var(--s-ease-out), box-shadow 0.3s var(--s-ease-out); }
+.dt-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-chip i { font-style: normal; flex: none; min-width: 1.7em; height: 1.7em; padding: 0 0.35em; border-radius: 999px; display: grid; place-items: center; background: var(--ink); color: #1c2b28; font-weight: 900; font-variant-numeric: tabular-nums; }
+.dt-chip--on { opacity: 1; background: rgb(255 255 255 / 0.14); box-shadow: 0 0 0 1.5px var(--ink); }
+.dt-chip--won { opacity: 1; background: rgb(253 230 138 / 0.18); box-shadow: 0 0 0 2px #fde68a; }
+.dt-mid { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; text-align: center; }
+.dt-foot .dt-mid .s-button { white-space: nowrap; flex: none; max-width: none; }
+.dt-mid .s-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; line-height: 1.2; font-size: clamp(11px, 3.7cqmin, 14px); }
+.dt-chip--wait { opacity: 0.8; background: transparent; outline: 1.5px dashed rgb(255 255 255 / 0.4); outline-offset: -1.5px; padding: 4px 12px; animation: dt-wait 1.8s var(--s-ease-in-out) infinite alternate; }
+@keyframes dt-wait { from { opacity: 0.45; } to { opacity: 0.9; } }
+.dt-foot .s-button { flex: 1 1 0; min-width: 0; max-width: 62%; padding: 0 7px; font-size: clamp(12px, 4cqmin, 15px); }
+.dt-mid:empty { display: none; }
+.dt-chip + .dt-mid:empty + .s-button { flex: 0 1 auto; }
+.dt-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-btn span { flex: none; width: 0.9em; height: 0.9em; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .dt-chip { transition: none; } .dt-chip--wait { animation: none; } }
+.dt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+`;
+
 const firstLetter = (name) => [...String(name).replace(/^@/, "").trim()][0]?.toUpperCase() ?? "?";
 
 // Getting up, and calling someone to the free seat, so a game never stays with
@@ -170,29 +203,47 @@ export default function App() {
   const myName = members?.find((m) => m.userId === me)?.displayName ?? me.replace(/^@/, "").split(":")[0];
   const winner = over && score.A !== score.B ? (score.A > score.B ? "A" : "B") : null;
 
-  // A line drawn while the post is open: its boxes pop (never on opening a
-  // finished game), and whoever did not draw it hears it; the end is heard
-  // on both phones, the loser's too.
-  const [popAt, setPopAt] = useState(-1);
+  // A line drawn while the post is open: chalked in from one peg to the
+  // other, and a box it closes fills in on a spring (never on opening a
+  // finished game); whoever did not draw it hears it; the end is heard on
+  // both phones, the loser's too, and the winner's chalk flies.
+  const svgRef = useRef(null);
   useChanged(drawn.size, (n, before) => {
     if (n <= before) return;
-    setPopAt(n);
+    const el = svgRef.current?.querySelector(`[data-drawn="${last}"]`);
+    const h = last.startsWith("h");
+    animate(el, [{ transform: h ? "scaleX(0)" : "scaleY(0)" }, { transform: "none" }], { duration: 260, easing: EASE.out, fill: "none" });
+    // Held hidden, then popped: a spring with a `delay` commits its FIRST
+    // frame in WebKit, so the wait is a timer and the spring starts at once.
+    fresh.forEach((box, k) => {
+      const el = svgRef.current?.querySelector(`[data-box="${box}"]`);
+      if (!el) return;
+      el.style.opacity = "0";
+      setTimeout(() => animate(el, [{ transform: "scale(0.3)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { easing: { stiffness: 360, damping: 16 } }), 200 + k * 80);
+    });
     if (seats.mine && by[last] !== seats.mine) { sound(fresh.length ? "pop" : "tap"); haptic("light"); }
   });
-  const popping = popAt === drawn.size ? fresh : [];
   useChanged(over ? winner ?? "draw" : "", (now) => {
-    if (!now || !seats.mine) return;
+    if (!now) return;
+    if (winner) setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.45], colors: [CHALK[winner], "#ffffff", "#fde68a"], count: 30 }), 450);
+    if (!seats.mine) return;
     sound(now === seats.mine ? "win" : now === "draw" ? "pop" : "lose");
     haptic(now === seats.mine ? "success" : "light");
   });
   const high = Math.max(score.A, score.B), low = Math.min(score.A, score.B);
   const again = !over && fresh.length > 0;
 
+  // The head: the game's name before anyone sits; «waiting» to the one who
+  // sat, who plays which chalk to the rest; then whose move — a name.
+  const alone = Boolean(seats.who.A) !== Boolean(seats.who.B);
+  const sat = seats.who.A ? "A" : "B";
   const title = over
     ? winner === null ? w.draw : seats.who[winner] === me ? w.youWon(high, low) : w.won(first(winner) ?? "—", high, low)
     : moves.length === 0 && !seats.who.A && !seats.who.B ? w.title
+    : !seats.who.A && !seats.who.B ? w.title
     : seats.who[turn] === me ? (again ? w.yoursAgain : w.yours)
-    : seats.who[turn] ? (again ? w.again(first(turn)) : w.turn(first(turn)))
+    : alone ? (seats.mine ? w.waiting : w.plays(first(sat), w.by[sat]))
+    : seats.who[turn] ? (again ? w.again(first(turn)) : seats.mine ? w.turn(first(turn)) : w.movesAs(first(turn), w.side[turn]))
     : w.open;
 
   const draw = (id) => {
@@ -238,21 +289,16 @@ export default function App() {
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
-  // A notebook page (§ 5.76): dots in ink, the lines gone over in pen, the
-  // last one in its player's colour so a returning player sees the reply; a
-  // closed box shaded in its owner's colour with their initial in marker.
+  // The slate: four by four pegs; a line owns the diamond between its two
+  // pegs and the centres of the boxes on either side, so the diamonds tile
+  // the field and a finger always lands on the nearest line.
   const cell = 100 / (N + 0.6);
   const at = (k) => cell * 0.3 + k * cell;
-  const color = { A: accent(0), B: accent(1) };
-  const INK = "#1e293b";
   const ends = (id) => {
     const [k, r, c] = id.split("-");
     const R = Number(r), C = Number(c);
     return k === "h" ? [at(C), at(R), at(C + 1), at(R)] : [at(C), at(R), at(C), at(R + 1)];
   };
-  // Each line owns the diamond between its two dots and the centres of the
-  // boxes on either side: the diamonds tile the field, so a finger always
-  // lands on the nearest line, and every target is a whole cell across.
   const diamond = (id) => {
     const [x1, y1, x2, y2] = ends(id);
     const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, h = cell / 2;
@@ -260,22 +306,51 @@ export default function App() {
       ? `${x1},${y1} ${mx + h},${my} ${x2},${y2} ${mx - h},${my}`
       : `${x1},${y1} ${mx},${my - h} ${x2},${y2} ${mx},${my + h}`;
   };
+  const chip = (side) => {
+    const on = !over && !alone && turn === side;
+    const who = seats.who[side] === me ? w.You : first(side) ?? "—";
+    return (
+      <span key={side} className={`dt-chip${winner === side ? " dt-chip--won" : on ? " dt-chip--on" : ""}`} style={{ "--ink": CHALK[side] }}>
+        <b>{who}</b><i>{score[side]}</i>
+      </span>
+    );
+  };
+  // An empty seat is an invitation: a button to take it, or — on the phone
+  // of the one already sitting — a quiet «waiting».
+  const sit = (side) => {
+    const other = seats.who[side === "A" ? "B" : "A"];
+    seats.sit(side, summary({ line: every((w) => w.plays(myName.split(" ")[0], w.by[side])), ...(other && other !== me ? { mention: [other] } : {}) }));
+    sound("tap");
+    haptic("light");
+  };
+  const seat = (side) => (seats.who[side] ? chip(side)
+    : seats.mine || !me ? <span key={side} className="dt-chip dt-chip--wait"><b>{w.waitChip}</b></span>
+    : <Button key={side} variant="secondary" onPress={() => sit(side)}><span className="dt-btn" aria-hidden="true"><span style={{ background: CHALK[side] }} />{up(w.side[side])}</span><span className="dt-sr">{w.playAs(w.by[side])}</span></Button>);
+  const inviting = !over && !seats.full && !seats.mine;
 
-  const hint = seats.mine || seats.full ? null : w.take;
+  const hint = inviting ? null : seats.full && !seats.mine ? w.watch : w.rule;
   return (
-    <Scene theme="paper">
+    <Scene theme="night" bg="radial-gradient(130% 100% at 30% 0%, #3d5a53, #1f302c 70%, #182522)">
+      <style>{CSS}</style>
       <Stack>
         <Text variant="title" truncate>{title}</Text>
         <Square>
-          <svg viewBox="0 0 100 100" style={{ width: "100%", height: "100%", display: "block" }}>
+          <svg ref={svgRef} viewBox="0 0 100 100" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
+            <defs>
+              <radialGradient id="dt-peg" cx="35%" cy="30%" r="75%">
+                <stop offset="0" stopColor="#ffffff" />
+                <stop offset="0.55" stopColor="#e2e8f0" />
+                <stop offset="1" stopColor="#94a3b8" />
+              </radialGradient>
+            </defs>
             {Object.entries(owner).map(([box, side]) => {
               const [r, c] = box.split("-").map(Number);
               return (
-                <g key={box} className={popping.includes(box) ? "s-pop" : undefined} style={{ transformBox: "fill-box", transformOrigin: "center" }}>
-                  <rect x={at(c)} y={at(r)} width={cell} height={cell} style={{ fill: color[side], opacity: 0.16 }} />
+                <g key={box} data-box={box} className="dt-box">
+                  <rect x={at(c) + 1.6} y={at(r) + 1.6} width={cell - 3.2} height={cell - 3.2} rx="2.4" style={{ fill: CHALK[side], opacity: 0.26 }} />
                   <text
-                    x={at(c) + cell / 2} y={at(r) + cell / 2} textAnchor="middle" dominantBaseline="central" fontSize={cell * 0.46}
-                    style={{ fill: color[side], fontFamily: "\"Marker Felt\", Noteworthy, sans-serif" }}
+                    x={at(c) + cell / 2} y={at(r) + cell / 2 + 0.5} textAnchor="middle" dominantBaseline="central" fontSize={cell * 0.5} fontWeight="800"
+                    style={{ fill: CHALK[side], fontFamily: "ui-rounded, system-ui, sans-serif" }}
                   >
                     {firstLetter(seats.name(side) ?? side)}
                   </text>
@@ -284,32 +359,34 @@ export default function App() {
             })}
             {LINES.map((id) => {
               const [x1, y1, x2, y2] = ends(id);
-              const on = drawn.has(id);
-              const style = on ? { stroke: id === last ? color[by[id]] : INK, strokeWidth: id === last ? 3 : 2.2 } : { stroke: "#94a3b8", strokeWidth: 0.9, strokeDasharray: "1.2 2.6" };
-              return <line key={id} x1={x1} y1={y1} x2={x2} y2={y2} strokeLinecap="round" style={style} />;
+              if (!drawn.has(id)) return <line key={id} x1={x1} y1={y1} x2={x2} y2={y2} strokeLinecap="round" style={{ stroke: "rgb(255 255 255 / 0.22)", strokeWidth: 0.8, strokeDasharray: "0.6 2.4" }} />;
+              const ink = CHALK[by[id]] ?? "#ffffff";
+              return (
+                <g key={id} data-drawn={id} className="dt-line" style={{ transformOrigin: id.startsWith("h") ? "0% 50%" : "50% 0%" }}>
+                  {id === last && <line x1={x1} y1={y1} x2={x2} y2={y2} strokeLinecap="round" style={{ stroke: ink, strokeWidth: 5.2, opacity: 0.28 }} />}
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} strokeLinecap="round" style={{ stroke: ink, strokeWidth: 2.6 }} />
+                </g>
+              );
             })}
             {Array.from({ length: (N + 1) * (N + 1) }, (_, i) => (
-              <circle key={i} cx={at(i % (N + 1))} cy={at(Math.floor(i / (N + 1)))} r="2.2" fill={INK} />
+              <g key={i}>
+                <circle cx={at(i % (N + 1))} cy={at(Math.floor(i / (N + 1))) + 0.8} r="2.7" fill="rgb(0 0 0 / 0.35)" />
+                <circle cx={at(i % (N + 1))} cy={at(Math.floor(i / (N + 1)))} r="2.5" fill="url(#dt-peg)" />
+              </g>
             ))}
             {LINES.filter((id) => !drawn.has(id)).map((id) => (
-              <polygon key={id} data-line={id} points={diamond(id)} fill="transparent" onClick={() => draw(id)} />
+              <polygon key={id} data-line={id} points={diamond(id)} fill="transparent" onClick={() => draw(id)} style={{ cursor: "pointer" }} />
             ))}
           </svg>
         </Square>
-        <Row between>
-          <Meta>
-            {hint ?? (
-              <>
-                <span style={{ color: color.A }}>●</span> {first("A") ?? "—"} {score.A}
-                &nbsp;&nbsp;
-                <span style={{ color: color.B }}>●</span> {first("B") ?? "—"} {score.B}
-              </>
-            )}
-          </Meta>
-          {over && <Button onPress={reset}>{w.newGame}</Button>}
-        </Row>
+        <div className="dt-foot">
+          {seat("A")}
+          <div className="dt-mid">
+            {over ? <Button onPress={reset}>{w.newGame}</Button> : hint ? <Meta>{hint}</Meta> : null}
+          </div>
+          {seat("B")}
+        </div>
         <Only in="expanded">
-          <Meta>{w.rule}</Meta>
           <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
           <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={moves.length > 0 && !over} onLeave={clear} />
         </Only>

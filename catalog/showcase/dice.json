@@ -1,0 +1,8 @@
+{
+  "totalRolls": 3,
+  "by": {
+    "@vasylyna:example.org": { "roll": 2, "n": 1 },
+    "@svetlana:example.org": { "roll": 4, "n": 2 },
+    "@alice:example.org": { "roll": 6, "n": 3 }
+  }
+}

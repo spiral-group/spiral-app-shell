@@ -11,7 +11,7 @@ import { transform } from "sucrase";
 // Mirror of the orchestrator's `generator::check_source`.
 export const ALLOWED = ["react", "@spiral/sdk", "@spiral/ui", "@spiral/play"];
 const SDK = ["Spiral", "useSharedState", "useOwnState", "useRoomMembers", "useNow", "useSpiralContext", "useViewport", "useFrame", "useSound", "useHaptic", "useExpand", "summary", "OWNED_NAMESPACE", "useSeats", "useLeaderboard", "useChanged", "useSealed"];
-const PLAY = ["strokePath", "fitCanvas"];
+const PLAY = ["strokePath", "fitCanvas", "animate", "burst", "crossings", "EASE", "spring"];
 const UI = ["Text", "Button", "Choice", "Check", "Counter", "Row", "List", "Progress", "Avatar", "Meta", "Input", "Stack", "Fill", "Grid", "Square", "Hero", "Only", "Board", "Card", "Swatch", "accent", "Leaderboard", "Scene"];
 const FORBIDDEN = ["fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "new Worker", "eval(", "new Function", "import(", "localStorage", "Date.now"];
 export const checkSource = (source) => {
@@ -47,7 +47,8 @@ export const checkSource = (source) => {
   for (const f of FORBIDDEN) if (source.includes(f)) problems.push(`uses ${f}`);
   // Layout and motion (step 6.10): the box is ≤ 300 px and never scrolls;
   // motion is CSS on transform/opacity, never a JS loop.
-  for (const m of source.matchAll(/\b(width|height|minWidth|minHeight)\s*:\s*(\d{3,})\b/g)) {
+  // A bare number is pixels; `300%` or `300cqi` is relative and fine (it was read as 300 px).
+  for (const m of source.matchAll(/\b(width|height|minWidth|minHeight)\s*:\s*(\d{3,})(?:\.\d+)?(?![\d.%a-zA-Z])/g)) {
     if (Number(m[2]) >= 160) problems.push(`fixed ${m[1]}: ${m[2]}px will not fit a 225–300 px box; size relative to the box`);
   }
   for (const m of source.matchAll(/\b(width|height)\s*:\s*["'](\d{3,})px["']/g)) {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Board, Meta, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const N = 8;
 const DRAW_AFTER = 30; // moves in a row by kings alone, with nothing taken
@@ -11,24 +12,29 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 const WORDS = {
   uk: {
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    title: "Шашки", waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, s) => `Ходить ${n} (${s})`, plays: (n, s) => `${n} грає ${s}`, playAs: (s) => `Грати ${s}`, You: "Ви",
     w: "світлі", b: "темні", by: { w: "світлими", b: "темними" }, turn: (s) => `Хід: ${s}`, free: "місце вільне", you: "ви", won: (s, n) => `${s} перемагають${n ? " · " + n : ""}`, draw: "Нічия",
     moved: (n, s, m) => `${n} (${s}): ${m}`, newGame: "Нова гра", fresh: "Нова гра · хід світлих", mine: (s) => `Ви граєте ${s}`, take: (s) => `Торкніться шашки — граєте ${s}`, watch: "Двоє грають, решта дивиться",
     must: "Бити обов'язково", more: "Бийте далі", man: "шашка", king: "дамка", empty: "порожньо", rules: "Удари обов'язкові, дамки літають. 30 ходів дамками без удару — нічия", taken: (w, b) => `Побито: світлі ${w}, темні ${b}`,
   },
   ru: {
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    title: "Шашки", waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, s) => `Ходит ${n} (${s})`, plays: (n, s) => `${n} играет ${s}`, playAs: (s) => `Играть ${s}`, You: "Вы",
     w: "белые", b: "чёрные", by: { w: "белыми", b: "чёрными" }, turn: (s) => `Ход: ${s}`, free: "место свободно", you: "вы", won: (s, n) => `${s} побеждают${n ? " · " + n : ""}`, draw: "Ничья",
     moved: (n, s, m) => `${n} (${s}): ${m}`, newGame: "Новая игра", fresh: "Новая игра · ход белых", mine: (s) => `Вы играете ${s}`, take: (s) => `Коснитесь шашки — играете ${s}`, watch: "Двое играют, остальные смотрят",
     must: "Бить обязательно", more: "Бейте дальше", man: "шашка", king: "дамка", empty: "пусто", rules: "Бить обязательно, дамки летают. 30 ходов дамками без боя — ничья", taken: (w, b) => `Побито: белые ${w}, чёрные ${b}`,
   },
   en: {
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    title: "Draughts", waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, s) => `${n} to move (${s})`, plays: (n, s) => `${n} plays ${s}`, playAs: (s) => `Play ${s}`, You: "You",
     w: "Light", b: "Dark", by: { w: "Light", b: "Dark" }, turn: (s) => `${s} to move`, free: "seat open", you: "you", won: (s, n) => `${s} wins${n ? " · " + n : ""}`, draw: "Draw",
     moved: (n, s, m) => `${n} (${s}): ${m}`, newGame: "New game", fresh: "New game · Light to move", mine: (s) => `You play ${s}`, take: (s) => `Tap a piece to play ${s}`, watch: "Two play, the rest watch",
     must: "You must capture", more: "Keep capturing", man: "man", king: "king", empty: "empty", rules: "Captures are a must, kings fly. 30 king moves with nothing taken is a draw", taken: (w, b) => `Taken: Light ${w}, Dark ${b}`,
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
+// A side's name as a button says it: «Світлі», not «світлі».
+const up = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
 
 const r_ = (i) => Math.floor(i / N), c_ = (i) => i % N;
@@ -153,6 +159,49 @@ const judge = (cells, turn, quiet) => {
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
 // way ends with the seat, so the first tap only asks.
+
+// The look: a café table — cream and chocolate squares in a rosewood frame;
+// thick turned pieces, ivory and oxblood, with grooves and an edge you can
+// see; a king wears a gold crown.
+const LIGHT = "#f3e3c3", DARK = "#8b5a3c", DARK_LAST = "#a8744f";
+// A piece never takes a tap; the square under the finger does. A piece
+// still sliding from the last move lies over another square for a moment.
+const CSS = `
+.dr-sq { position: relative; overflow: visible !important; cursor: default; }
+.dr-sq--tap { cursor: pointer; }
+.dr-man { pointer-events: none; position: relative; width: 78%; height: 78%; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 1; }
+.dr-w { background: repeating-radial-gradient(circle, transparent 0 18%, rgb(120 90 40 / 0.16) 18% 21%, transparent 21% 34%), radial-gradient(circle at 36% 30%, #fffdf6, #eadbb8 72%); box-shadow: 0 0.14em 0 #b39b6c, 0 0.22em 0.25em rgb(0 0 0 / 0.42), inset 0 1px 0 #ffffff; }
+.dr-b { background: repeating-radial-gradient(circle, transparent 0 18%, rgb(0 0 0 / 0.22) 18% 21%, transparent 21% 34%), radial-gradient(circle at 36% 30%, #9b3a37, #4a1514 72%); box-shadow: 0 0.14em 0 #2a0b0a, 0 0.22em 0.25em rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+.dr-crown { width: 58%; height: 58%; filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.35)); }
+.dr-held { box-shadow: 0 0 0 0.12em #fde047, 0 0.3em 0.45em rgb(0 0 0 / 0.45) !important; transform: translateY(-6%); }
+.dr-to { width: 30%; height: 30%; border-radius: 50%; background: rgb(255 248 220 / 0.82); box-shadow: 0 0 0 0.08em rgb(253 224 71 / 0.6); }
+.dr-ghost { position: absolute; left: 11%; top: 11%; width: 78%; height: 78%; border-radius: 50%; pointer-events: none; z-index: 2; }
+.dr-foot { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.dr-chip { flex: 0 1 auto; min-width: 0; max-width: 36%; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: rgb(255 255 255 / 0.07); font-size: clamp(12px, 4cqmin, 15px); font-weight: 700; opacity: 0.62; transition: opacity 0.3s var(--s-ease-out), background 0.3s var(--s-ease-out), box-shadow 0.3s var(--s-ease-out); }
+.dr-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-chip i { flex: none; width: 1.75em; height: 1.75em; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: max(11px, 0.8em); font-weight: 900; font-variant-numeric: tabular-nums; }
+.dr-chip--on { opacity: 1; background: rgb(255 255 255 / 0.15); box-shadow: 0 0 0 1.5px #e7b56a; }
+.dr-chip--won { opacity: 1; background: rgb(253 230 138 / 0.18); box-shadow: 0 0 0 2px #fde68a; }
+.dr-mid { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; text-align: center; }
+.dr-foot .dr-mid .s-button { white-space: nowrap; flex: none; max-width: none; }
+.dr-mid .s-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; line-height: 1.2; font-size: clamp(11px, 3.7cqmin, 14px); }
+.dr-chip--wait { opacity: 0.8; background: transparent; outline: 1.5px dashed rgb(255 255 255 / 0.4); outline-offset: -1.5px; padding: 4px 12px; animation: dr-wait 1.8s var(--s-ease-in-out) infinite alternate; }
+@keyframes dr-wait { from { opacity: 0.45; } to { opacity: 0.9; } }
+.dr-foot .s-button { flex: 1 1 0; min-width: 0; max-width: 62%; padding: 0 7px; font-size: clamp(12px, 4cqmin, 15px); }
+.dr-mid:empty { display: none; }
+.dr-chip + .dr-mid:empty + .s-button { flex: 0 1 auto; }
+.dr-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-btn i { flex: none; width: 1.2em; height: 1.2em; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .dr-chip { transition: none; } .dr-chip--wait { animation: none; } }
+.dr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+`;
+const Crown = () => (
+  <svg viewBox="0 0 24 24" className="dr-crown" aria-hidden="true">
+    <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5z" fill="#f5c451" stroke="#8a5a12" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d="M5.5 18h13" stroke="#8a5a12" strokeWidth="1.2" />
+  </svg>
+);
+
 function SeatTools({ w, seats, members, free, live, onLeave }) {
   const [sure, setSure] = useState(false);
   const [called, setCalled] = useState([]);
@@ -241,14 +290,63 @@ export default function App() {
   // The squares of the move being made: a capture of several jumps is tapped
   // jump by jump and goes to the room whole.
   const [path, setPath] = useState([]);
+  // A move made while the post is open: the piece slides along its path,
+  // hop by hop, and every piece it jumps fades out as it passes. The board
+  // already shows where things are; the motion runs from where they were.
+  // Your side at the bottom — and, before you sit, the side still open to
+  // you, from the moment someone takes the other. A watcher in a full room
+  // keeps Light's view.
+  const flip = mine === "b" || (!mine && Boolean(me) && Boolean(seats.who.w) && !seats.who.b);
+  const vis = (i) => (flip ? N * N - 1 - i : i);
   useChanged(moves.length, (n, before) => {
     setPath([]);
+    if (n > before && last) {
+      const stop = last[last.length - 1];
+      const cell = document.querySelector(`[data-sq="${square(stop)}"]`);
+      const man = cell?.querySelector(".dr-man");
+      const hops = last.length - 1;
+      const each = 230;
+      if (man && hops > 0) {
+        const offset = (i) => `translate(${((vis(i) % N) - (vis(stop) % N)) * 128.2}%, ${(Math.floor(vis(i) / N) - Math.floor(vis(stop) / N)) * 128.2}%)`;
+        cell.style.zIndex = "3";
+        animate(man, last.map((sq, k) => ({ transform: `${offset(sq)}${k > 0 && k < hops ? " scale(1.08)" : ""}`, offset: k / hops })), { duration: each * hops + 60, easing: EASE.inOut, fill: "none" })
+          .then(() => { cell.style.zIndex = ""; });
+        // What it jumped: the squares between each hop that held a piece.
+        const previous = replay(moves.slice(0, -1), seats.who).cells;
+        for (let k = 1; k <= hops; k += 1) {
+          const from = last[k - 1], to = last[k];
+          const dr = Math.sign(r_(to) - r_(from)), dc = Math.sign(c_(to) - c_(from));
+          for (let r = r_(from) + dr, c = c_(from) + dc; at(r, c) !== to && at(r, c) >= 0; r += dr, c += dc) {
+            const piece = previous[at(r, c)];
+            if (!piece) continue;
+            const host = document.querySelector(`[data-sq="${square(at(r, c))}"]`);
+            if (!host) continue;
+            const ghost = document.createElement("div");
+            ghost.className = "dr-ghost";
+            ghost.style.background = sideOf(piece) === "w" ? "radial-gradient(circle at 36% 30%, #fffdf6, #eadbb8 72%)" : "radial-gradient(circle at 36% 30%, #9b3a37, #4a1514 72%)";
+            host.appendChild(ghost);
+            animate(ghost, [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1)", opacity: 1, offset: 0.55 }, { transform: "scale(1.35)", opacity: 0 }], { duration: each * k + 200, easing: EASE.in, fill: "none" }).then(() => ghost.remove());
+          }
+        }
+      }
+    }
     if (n > before && mine && seats.who[turn] === me) { sound("pop"); haptic("light"); }
   });
   useChanged(end ? end.winner ?? "draw" : "", (now) => {
+    if (now && now !== "draw") setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.45], count: 30 }), 600);
     if (!now || !mine) return;
     sound(now === mine ? "win" : now === "draw" ? "pop" : "lose");
     haptic(now === mine ? "success" : "light");
+  });
+
+  // The board turns over once when this phone's side changes; the pieces
+  // spin back as it turns, so the crowns stay upright.
+  useChanged(flip ? "dark" : "light", () => {
+    const board = document.querySelector(".s-board");
+    const turn = { duration: 620, easing: EASE.inOut, fill: "none" };
+    // Smaller while it turns, so its corners stay inside the post.
+    animate(board, [{ transform: "rotate(-180deg) scale(1)" }, { transform: "rotate(-90deg) scale(0.7)" }, { transform: "rotate(0deg) scale(1)" }], turn);
+    board?.querySelectorAll(".dr-man").forEach((el) => animate(el, [{ transform: "rotate(180deg)" }, { transform: "rotate(0deg)" }], turn));
   });
 
   const open = legal.moves.filter((m) => path.every((sq, i) => m[i] === sq));
@@ -301,24 +399,51 @@ export default function App() {
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
+  // The head: the game's name before anyone sits, «waiting» to the one who
+  // sat, who plays which side to the rest; then whose move — a name.
+  const firstOf = (s) => seats.name(s)?.split(" ")[0];
+  const alone = Boolean(seats.who.w) !== Boolean(seats.who.b);
   const title = end?.winner ? w.won(w[end.winner], seats.who[end.winner] === me ? w.you : seats.name(end.winner))
     : end ? w.draw
-    : `${w.turn(w[turn])} · ${seats.who[turn] === me ? w.you : seats.name(turn) ?? w.free}`;
-  const flip = mine === "b";
+    : !seats.who.w && !seats.who.b ? w.title
+    : seats.who[turn] === me ? w.yourMove
+    : alone ? (mine ? w.waiting : w.plays(firstOf(seats.who.w ? "w" : "b"), w.by[seats.who.w ? "w" : "b"]))
+    : mine ? w.movesN(firstOf(turn))
+    : w.movesAs(firstOf(turn), w[turn]);
   const order = Array.from({ length: N * N }, (_, i) => (flip ? N * N - 1 - i : i));
   const left = (s) => cells.filter((p) => sideOf(p) === s).length;
 
   // A garden table (§ 5.76): sage and linen, ivory and oxblood men, a gold
   // star on a king; a thin ring keeps the last move for whoever comes back.
+  const disc = (side) => (side === "w" ? "radial-gradient(circle at 36% 30%, #fffdf6, #eadbb8 72%)" : "radial-gradient(circle at 36% 30%, #9b3a37, #4a1514 72%)");
+  const chip = (side) => (
+    // The disc says the side; the chip holds the name, whole, and says the
+    // side aloud — a name and a side word cut each other off.
+    <span key={side} role="img" aria-label={`${seats.who[side] === me ? w.You : firstOf(side)} · ${w[side]}`} className={`dr-chip${end?.winner === side ? " dr-chip--won" : !end && !alone && turn === side ? " dr-chip--on" : ""}`}>
+      <i className={`dr-${side === "w" ? "w" : "b"}-mark`} style={{ background: disc(side), color: side === "w" ? "#4a1514" : "#fde68a" }}>{left(side)}</i>
+      <b aria-hidden="true">{seats.who[side] === me ? w.You : firstOf(side)}</b>
+    </span>
+  );
+  // An empty seat is an invitation: a button to take it, or — on the phone
+  // of the one already sitting — a quiet «waiting».
+  const sit = (side) => {
+    const other = seats.who[side === "w" ? "b" : "w"];
+    const myName = (members?.find((m) => m.userId === me)?.displayName ?? "").split(" ")[0];
+    seats.sit(side, summary({ line: every((w) => w.plays(myName, w.by[side])), ...(other && other !== me ? { mention: [other] } : {}) }));
+    sound("tap");
+    haptic("light");
+  };
+  const seat = (side) => (seats.who[side] ? chip(side)
+    : mine || !me ? <span key={side} className="dr-chip dr-chip--wait"><b>{w.waitChip}</b></span>
+    : <Button key={side} variant="secondary" onPress={() => sit(side)}><span className="dr-btn" aria-hidden="true"><i style={{ background: disc(side) }} />{up(w[side])}</span><span className="dr-sr">{w.playAs(w.by[side])}</span></Button>);
+  const inviting = !end && !seats.full && !mine;
+  const hint = path.length > 1 ? w.more : canPlay && legal.must && mine ? w.must : seats.full && !mine ? w.watch : "";
   return (
-    <Scene theme="board">
-      <style>{`.dr-man { width: 80%; height: 80%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: clamp(11px, 5cqmin, 24px); line-height: 1; color: #b45309; }
-.dr-w { background: radial-gradient(circle at 35% 30%, #fffdf5, #e7dcc0 70%); box-shadow: inset 0 0 0 3px #cbbd98, 0 2px 0 rgb(0 0 0 / 0.35); }
-.dr-b { background: radial-gradient(circle at 35% 30%, #a14a4a, #5c1f24 70%); box-shadow: inset 0 0 0 3px #7e3236, 0 2px 0 rgb(0 0 0 / 0.35); color: #fde68a; }
-.dr-to { width: 34%; height: 34%; border-radius: 50%; background: rgb(255 255 255 / 0.75); }`}</style>
+    <Scene theme="board" bg="radial-gradient(120% 90% at 50% 0%, #5a3624, #22140c 75%)">
+      <style>{CSS}</style>
       <Stack>
-        <Text variant="title" truncate style={{ paddingRight: 34 }}>{title}</Text>
-        <Board cols={N} style={{ borderRadius: 8, overflow: "hidden", gap: 0, boxShadow: "0 0 0 3px #3f2a18" }}>
+        <Text variant="title" truncate style={{ paddingRight: 34 }}>{title.charAt(0).toUpperCase() + title.slice(1)}</Text>
+        <Board cols={N} style={{ borderRadius: 6, gap: 0, margin: 5, boxShadow: "0 0 0 4px #3b2416, 0 0 0 6px #6b4229, 0 12px 22px rgb(0 0 0 / 0.5)" }}>
           {order.map((i) => {
             const dark = (r_(i) + c_(i)) % 2 === 1;
             const p = shown[i];
@@ -328,23 +453,26 @@ export default function App() {
               <div
                 key={i}
                 role="gridcell"
+                className={`dr-sq${can || nextSquares.has(i) ? " dr-sq--tap" : ""}`}
                 data-sq={square(i)}
                 data-can={can ? "" : undefined}
                 aria-label={`${square(i)}: ${p ? `${w[sideOf(p)]}, ${isKing(p) ? w.king : w.man}` : w.empty}`}
                 onClick={() => touch(i)}
-                style={{ background: dark ? (last?.includes(i) ? "#4f8a76" : "#3d6f60") : "#efe6d0", boxShadow: held ? "inset 0 0 0 3px #fde047" : can && legal.must ? "inset 0 0 0 2px #fca5a5" : can ? "inset 0 0 0 2px rgb(255 255 255 / 0.35)" : "none" }}
+                style={{ background: dark ? (last?.includes(i) ? DARK_LAST : DARK) : LIGHT, boxShadow: can && legal.must ? "inset 0 0 0 2px #fca5a5" : can ? "inset 0 0 0 2px rgb(253 224 71 / 0.55)" : "none" }}
               >
-                {p ? <div className={`dr-man dr-${sideOf(p)}`}>{isKing(p) ? "★" : ""}</div> : nextSquares.has(i) ? <div className="dr-to" /> : null}
+                {p ? <div className={`dr-man dr-${sideOf(p)}${isKing(p) ? " dr-king" : ""}${held ? " dr-held" : ""}`}>{isKing(p) && <Crown />}</div> : nextSquares.has(i) ? <div className="dr-to" /> : null}
               </div>
             );
           })}
         </Board>
-        <Row between>
-          <Meta truncate>{path.length > 1 ? w.more : canPlay && legal.must && mine ? w.must : mine ? w.mine(w.by[mine]) : !seats.full ? w.take(w.by[turn]) : w.watch}</Meta>
-          {end && <Button onPress={again}>{w.newGame}</Button>}
-        </Row>
+        <div className="dr-foot">
+          {seat("w")}
+          <div className="dr-mid">
+            {end ? <Button onPress={again}>{w.newGame}</Button> : !inviting && hint ? <Meta>{hint}</Meta> : null}
+          </div>
+          {seat("b")}
+        </div>
         <Only in="expanded">
-          <Meta>{w.w} · {seats.name("w") ?? "—"} &nbsp; {w.b} · {seats.name("b") ?? "—"}</Meta>
           <Meta>{w.taken(12 - left("w"), 12 - left("b"))}</Meta>
           <Meta>{w.rules}</Meta>
           <FreeSeat w={w} seats={seats} members={members} seat={end ? undefined : turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />

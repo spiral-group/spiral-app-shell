@@ -10,7 +10,8 @@ is a pass in an engine no reader has (§ 5.45).
 One browser, one page, reused across calls: launching WebKit per post
 would cost more than the model. The page loads the SAME harness the gate
 loads, so a number an agent optimises against is the number the gate
-reports.
+reports. A catalogue still is the exception: a picture, not a verdict, drawn
+in Chromium because WebKit headless does not paint `preserve-3d` (`still`).
 
   import { openRuler } from "./ruler.mjs";
   const ruler = await openRuler();
@@ -25,7 +26,7 @@ import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { webkit } from "playwright";
+import { chromium, webkit } from "playwright";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -67,9 +68,15 @@ export const openRuler = async ({ rebuild = false } = {}) => {
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   const browser = await webkit.launch({ headless: true });
+  /**
+   * Stills are drawn in Chromium (question 412): headless WebKit does not
+   * paint CSS `preserve-3d`, and the dice post's still was an empty felt.
+   * The verdicts stay WebKit's; only the picture changes engine.
+   */
+  let stillBrowser;
   const errors = [];
-  const openPage = async (options = {}) => {
-    const opened = await browser.newPage(options);
+  const openPage = async (options = {}, engine = browser) => {
+    const opened = await engine.newPage(options);
     opened.on("pageerror", (e) => errors.push(String(e)));
     await opened.goto(`${origin}/ruler.html`);
     await opened.waitForFunction(() => Boolean(window.__spiralRuler));
@@ -77,8 +84,12 @@ export const openRuler = async ({ rebuild = false } = {}) => {
     return opened;
   };
   const page = await openPage();
-  /** Its own page, at the density a still is kept at; measuring stays at 1×. */
-  let stillPage;
+  /**
+   * A page per language, at the density a still is kept at; measuring stays
+   * at 1×. Per language because the host takes its room's names once per
+   * page, and a still's names are the reader's (`stillNames`).
+   */
+  const stillPages = new Map();
 
   return {
     /**
@@ -137,11 +148,38 @@ export const openRuler = async ({ rebuild = false } = {}) => {
      * template's still was opaque as PNG, at four times the bytes), and a
      * phone downloads the catalogue's worth. `side` is the box in points;
      * `scale` gives the pixels.
+     *
+     * Drawn in Chromium, in the reader's language, from the template's
+     * showcase `state` (question 412), with that language's short, made-up
+     * names (Оля, Андрій, Марко; Olivia, Andrew, Mark), not the gate's long
+     * ones: the post at its most telling moment,
+     * not its empty start. Every finite animation finished, and two frames, so a
+     * post that moves on arrival is caught at its resting end frame; a loop
+     * that never ends (a fish, a flame) is caught mid-way. Not reduced motion:
+     * the aquarium's fish then stop in a pile at the tank's edge.
      */
-    still: async (source, path, { side = 322, scale = 1.5, language = "en" } = {}) => {
-      stillPage ??= await openPage({ deviceScaleFactor: scale, colorScheme: "light" });
+    still: async (source, path, { side = 322, scale = 1.5, language = "en", state = undefined } = {}) => {
+      stillBrowser ??= await chromium.launch({ headless: true });
+      let stillPage = stillPages.get(language);
+      if (!stillPage) {
+        stillPage = await openPage({ deviceScaleFactor: scale, colorScheme: "light" }, stillBrowser);
+        await stillPage.evaluate((l) => window.__spiralRuler.stillNames(l), language);
+        stillPages.set(language, stillPage);
+      }
       await stillPage.setViewportSize({ width: side, height: side });
-      await stillPage.evaluate(([src, l]) => window.__spiralRuler.show(src, "1:1", "row", l), [source, language]);
+      await stillPage.evaluate(([src, l, st]) => window.__spiralRuler.show(src, "1:1", "row", l, st ?? undefined), [source, language, state ?? null]);
+      await stillPage.evaluate(async () => {
+        await document.fonts.ready;
+        const deadline = performance.now() + 4000;
+        while (performance.now() < deadline) {
+          const running = document
+            .getAnimations()
+            .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+          if (running.length === 0) break;
+          await Promise.race([Promise.allSettled(running.map((a) => a.finished)), new Promise((r) => setTimeout(r, 250))]);
+        }
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      });
       await stillPage.screenshot({ path, clip: { x: 0, y: 0, width: side, height: side }, type: "jpeg", quality: 80 });
       await stillPage.evaluate(() => window.__spiralRuler.unmount());
       return path;
@@ -193,6 +231,7 @@ export const openRuler = async ({ rebuild = false } = {}) => {
     errors,
     close: async () => {
       await browser.close();
+      await stillBrowser?.close();
       await new Promise((r) => server.close(r));
     },
   };

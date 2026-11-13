@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button, Input, Only } from "@spiral/ui";
+import { Scene, Text, Button, Input, Only } from "@spiral/ui";
+import { animate, EASE } from "@spiral/play";
 
 const MAX_WORD = 24;
 const MAX_CHAIN = 150; // the chain fits a post's 16 KB with room to spare
@@ -62,12 +63,57 @@ const link = (list) => {
   return { chain, seen };
 };
 
+// `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
+// FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
+// measured 2026-11-13), and a tile stayed edge-on; so the motion holds its end
+// and this writes it to the element, then lets the finished motion go.
+const move = (el, frames, options = {}) => {
+  if (!el) return Promise.resolve();
+  const last = { ...frames[frames.length - 1] };
+  delete last.offset;
+  const done = () => {
+    if (options.fill === "none") return;
+    Object.assign(el.style, last);
+    for (const a of el.getAnimations?.() ?? []) if (a.playState === "finished") a.cancel();
+  };
+  try {
+    return animate(el, frames, { ...options, fill: options.fill === "none" ? "none" : "backwards" }).then(done, done);
+  } catch {
+    // A page with no Web Animations (a test's DOM): the end state, at once.
+    done();
+    return Promise.resolve();
+  }
+};
+
+// Question 412: beads on a string. The last words hang as glass beads on a
+// thread, each in its writer's colour; the letter that holds the next word
+// hangs below as a gold medallion that turns over when the letter changes.
+const TABLE = "radial-gradient(circle, rgb(15 47 85 / 0.07) 1px, transparent 1.5px) 0 0 / 14px 14px, radial-gradient(80% 60% at 50% 0%, #ffffff, transparent 70%), linear-gradient(180deg, #e0f2fe, #fef3c7)";
+const BEADS = ["#fbcfe8", "#bfdbfe", "#fde68a", "#bbf7d0", "#ddd6fe", "#fed7aa"];
 const CSS = `
-.wc-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
-.wc-word { padding: 4px 10px; border-radius: 999px; background: #fffdf5; color: #1e293b; font-weight: 700; box-shadow: 0 1px 0 rgb(15 23 42 / 0.3); }
-.wc-word b { color: #b91c1c; }
-.wc-link { width: 12px; height: 7px; margin: 0 -1px; border-radius: 4px; border: 2px solid #475569; flex: none; }
-.wc-letter { width: clamp(52px, 26cqmin, 96px); height: clamp(52px, 26cqmin, 96px); border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fffdf5; color: #b91c1c; font-size: clamp(30px, 15cqmin, 56px); font-weight: 800; text-transform: uppercase; box-shadow: inset 0 0 0 3px #475569, 0 2px 0 rgb(15 23 42 / 0.3); }
+.wc { display: flex; flex-direction: column; gap: clamp(5px, 2cqi, 10px); height: 100%; min-width: 0; }
+.wc > * { flex: none; min-width: 0; }
+.wc > .wc-stage { flex: 1 1 0; min-height: 0; }
+.wc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 34px; min-width: 0; }
+.wc-head > :first-child { min-width: 0; }
+.wc-chip { flex: none; font-weight: 800; font-size: clamp(12px, 3.8cqi, 15px); padding: 2px 10px; border-radius: 999px; background: #0b2f55; color: #fde68a; font-variant-numeric: tabular-nums; }
+.wc-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 2cqmin, 12px); min-height: 0; container-type: size; }
+.wc-string { position: relative; display: flex; align-items: center; justify-content: center; max-width: 100%; padding: 6px 0; }
+.wc-string::before { content: ""; position: absolute; left: -12px; right: -12px; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, #92400e 12%, #92400e 88%, transparent); }
+.wc-bead { position: relative; flex: 0 1 auto; min-width: 0; max-width: 46cqw; margin: 0 3px; padding: clamp(5px, 3cqmin, 9px) clamp(10px, 5cqmin, 18px); border-radius: 999px; background: radial-gradient(120% 140% at 30% 20%, #ffffff, var(--c) 55%); color: #1e293b; font-weight: 800; font-size: clamp(14px, 9cqmin, 22px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: inset 0 -3px 0 rgb(15 23 42 / 0.12), 0 3px 8px rgb(15 23 42 / 0.18); }
+.wc-bead b { color: #b91c1c; }
+.wc-bead.wc-old { opacity: 0.7; transform: scale(0.88); }
+.wc-medal { position: relative; width: clamp(60px, 52cqmin, 140px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(from 210deg, #fbbf24, #fde68a, #d97706, #fbbf24, #fde68a, #d97706, #fbbf24); box-shadow: 0 6px 14px rgb(146 64 14 / 0.35); }
+.wc-medal::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 2px; height: clamp(6px, 4cqmin, 16px); background: #92400e; }
+.wc-medal span { width: 80%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #fffbeb, #fde68a); color: #b91c1c; font-weight: 800; font-size: clamp(30px, 28cqmin, 72px); line-height: 1; text-transform: uppercase; box-shadow: inset 0 2px 4px rgb(146 64 14 / 0.35); }
+.wc-big { font-size: clamp(17px, 12cqmin, 28px); font-weight: 800; text-align: center; color: #0b2f55; text-wrap: balance; }
+.wc-say { font-size: clamp(11px, 3.6cqi, 14px); line-height: 1.25; text-align: center; color: #0b2f55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.25em; }
+.wc-say.wc-warn { color: #b91c1c; font-weight: 700; }
+.wc-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.wc-row > :first-child { flex: 1; min-width: 0; }
+.wc-row > .s-button { flex: none; }
+.wc-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+.wc-all .wc-bead { font-size: 14px; }
 `;
 
 const Word = ({ text }) => {
@@ -75,7 +121,7 @@ const Word = ({ text }) => {
   const keep = tail(text);
   let at = letters.length - 1;
   while (at > 0 && plain(letters[at]) !== keep) at -= 1;
-  return <span className="wc-word">{letters.slice(0, at).join("")}<b>{letters[at]}</b>{letters.slice(at + 1).join("")}</span>;
+  return <>{letters.slice(0, at).join("")}<b>{letters[at]}</b>{letters.slice(at + 1).join("")}</>;
 };
 
 export default function App() {
@@ -155,75 +201,75 @@ export default function App() {
   for (const item of chain) counts[item.by] = (counts[item.by] ?? 0) + 1;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
   const shown = chain.slice(-3);
+  const colorOf = (id) => BEADS[Math.max(0, (members ?? []).findIndex((m) => m.userId === id)) % BEADS.length];
+
+  // ---- motion ---------------------------------------------------------------
+  // A new bead is threaded on from the right, the older ones step aside, and
+  // the medallion turns over to the new letter. A refusal shakes the field.
+  const stringRef = useRef(null), medalRef = useRef(null), sayRef = useRef(null), stageRef = useRef(null);
+  useChanged(last?.id ?? "", (now, before) => {
+    if (!now) return;
+    const beads = stringRef.current?.querySelectorAll(".wc-bead") ?? [];
+    const fresh = beads[beads.length - 1];
+    move(fresh, [{ transform: "translateX(60%) scale(0.4)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 340, damping: 20 } });
+    for (let i = 0; i < beads.length - 1; i += 1) move(beads[i], [{ transform: "translateX(24px)" }, { transform: "none" }], { duration: 420, easing: EASE.out, fill: "none" });
+    if (before) move(medalRef.current, [{ transform: "rotateY(90deg) scale(0.9)" }, { transform: "none" }], { easing: { stiffness: 260, damping: 18 }, delay: 120 });
+  });
+  useChanged(note, (now) => {
+    if (now) move(sayRef.current, [{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 300, easing: EASE.inOut, fill: "none" });
+  });
+  useChanged(over ? "over" : "", (now) => {
+    if (now) move(stageRef.current?.querySelector(".wc-big"), [{ opacity: 0, transform: "scale(0.85)" }, { opacity: 1, transform: "none" }], { easing: { stiffness: 420, damping: 20 } });
+  });
+
+  const bead = (item, old) => <span key={item.id} className={`wc-bead${old ? " wc-old" : ""}`} style={{ "--c": colorOf(item.by) }}><Word text={item.w} /></span>;
 
   // Beads on a string (§ 5.76): the last words linked up, the letter that
   // holds the next one big enough to read from across the table.
   return (
-    <Scene theme="sky">
+    <Scene theme="sky" bg={TABLE}>
       <style>{CSS}</style>
-      <Stack>
-        <Row between>
+      <div className="wc">
+        <div className="wc-head">
           <Text variant="title" truncate>{w.title}</Text>
-          <span className="s-chip" style={{ marginRight: 34, flex: "none" }}>{w.links(chain.length)}</span>
-        </Row>
-        <Fill>
-          <Stack center gap={8}>
-            {shown.length > 0 && (
-              <Only in="row">
-                <div className="wc-chain" style={{ justifyContent: "center" }}>
-                  {shown.map((item, i) => (
-                    <span key={item.id} style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-                      {i > 0 && <span className="wc-link" />}
-                      <Word text={item.w} />
-                    </span>
-                  ))}
-                </div>
-              </Only>
-            )}
-            {over ? (
-              <Text variant="title" align="center">{ended ? w.ended(first(ended.by), w.links(chain.length)) : w.full(w.links(chain.length))}</Text>
-            ) : need ? (
-              <>
-                <div className="wc-letter" aria-label={`${w.next}: ${need.toUpperCase()}`}>{need}</div>
-              </>
-            ) : (
-              <Text variant="title" align="center">{w.any}</Text>
-            )}
-          </Stack>
-        </Fill>
-        <Meta truncate>{note || (over ? (top ? w.most(first(top[0]), top[1]) : w.none) : myGo ? (need ? w.next : w.rule) : w.wait)}</Meta>
+          <span className="wc-chip">{w.links(chain.length)}</span>
+        </div>
+        <div className="wc-stage" ref={stageRef}>
+          {shown.length > 0 && (
+            <div className="wc-string" ref={stringRef}>
+              {shown.map((item, i) => bead(item, i < shown.length - 1))}
+            </div>
+          )}
+          {over ? (
+            <div className="wc-big">{ended ? w.ended(first(ended.by), w.links(chain.length)) : w.full(w.links(chain.length))}</div>
+          ) : need ? (
+            <div className="wc-medal" ref={medalRef} role="img" aria-label={`${w.next}: ${need.toUpperCase()}`}><span aria-hidden="true">{need}</span></div>
+          ) : (
+            <div className="wc-big">{w.any}</div>
+          )}
+        </div>
+        <div ref={sayRef} className={`wc-say${note ? " wc-warn" : ""}`}>{note || (over ? (top ? w.most(first(top[0]), top[1]) : w.none) : myGo ? (need ? w.next : w.rule) : w.wait)}</div>
         {over ? (
           <Button onPress={again}>{w.again}</Button>
         ) : (
-          <div onKeyDown={(e) => { if (e.key === "Enter") send(); }}>
-            <Row gap={6}>
-              <div style={{ flex: 1, minWidth: 0 }}><Input value={draft} onChange={(v) => { setDraft(v.slice(0, MAX_WORD)); setNote(""); }} placeholder={w.word} disabled={!myGo} /></div>
-              <Button onPress={send} disabled={!draft.trim() || !myGo || !members}>{w.send}</Button>
-            </Row>
+          <div onKeyDown={(e) => { if (e.key === "Enter") send(); }} className="wc-row">
+            <div><Input value={draft} onChange={(v) => { setDraft(v.slice(0, MAX_WORD)); setNote(""); }} placeholder={w.word} disabled={!myGo} /></div>
+            <Button onPress={send} disabled={!draft.trim() || !myGo || !members}>{w.send}</Button>
           </div>
         )}
         <Only in="expanded">
-          {chain.length > 0 && (
-            <Fill scroll>
-              <div className="wc-chain">
-                {chain.map((item, i) => (
-                  <span key={item.id} style={{ display: "inline-flex", alignItems: "center", maxWidth: "100%" }}>
-                    {i > 0 && <span className="wc-link" />}
-                    <Word text={item.w} />
-                  </span>
-                ))}
-              </div>
-            </Fill>
+          {chain.length > 3 && (
+            <div className="wc-all">{chain.slice(0, -3).slice(-40).map((item) => bead(item, false))}</div>
           )}
-          <Meta truncate>{w.best(w.links(best))}</Meta>
+          <div className="wc-say">{w.best(w.links(best))}</div>
           {!over && last && (
-            <Row gap={6}>
-              {last.by !== me && <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" onPress={strike}>{w.notWord}</Button></div>}
+            <div className="wc-row">
+              {last.by !== me && <div style={{ display: "grid" }}><Button variant="secondary" onPress={strike}>{w.notWord}</Button></div>}
               {(last.by !== me || quiet) && <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" onPress={giveUp}>{sure ? w.sure : w.giveUp}</Button></div>}
-            </Row>
+            </div>
           )}
         </Only>
-      </Stack>
+      </div>
     </Scene>
   );
 }

@@ -1,11 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Fill, Board, Only, Meta } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const START = "rnbqkbnrpppppppp" + ".".repeat(32) + "PPPPPPPPRNBQKBNR";
 // U+FE0E asks for the TEXT form: iOS draws ♟ as the black-pawn emoji by
 // default, so both sides' pawns came out black (§ 5.74).
-const GLYPH = { k: "♚\uFE0E", q: "♛\uFE0E", r: "♜\uFE0E", b: "♝\uFE0E", n: "♞\uFE0E", p: "♟\uFE0E" };
 const side = (c) => (!c || c === "." ? null : c === c.toUpperCase() ? "w" : "b");
 const opp = (s) => (s === "w" ? "b" : "w");
 const sq = (i) => "abcdefgh"[i & 7] + (8 - (i >> 3));
@@ -101,6 +101,67 @@ function replay(moves, who) {
   return { pos, log, last, draw };
 }
 
+
+// THE PIECES, drawn: six silhouettes on a 40 × 40 grid, all standing on the
+// same plinth, ivory or ebony with an outline — Staunton shapes simplified
+// until they read at 28 px.
+const PLINTH = "M9 33.5h22a2 2 0 0 1 2 2V37H7v-1.5a2 2 0 0 1 2-2z";
+const SHAPE = {
+  p: ["M20 6.5a5 5 0 0 1 3.2 8.8c2.2 1 3.3 2.6 3.3 4.2h-3c.5 4.5 3 8 4 14H12.5c1-6 3.5-9.5 4-14h-3c0-1.6 1.1-3.2 3.3-4.2A5 5 0 0 1 20 6.5z"],
+  r: ["M11 7h4.2v3.4h2.6V7h4.4v3.4h2.6V7H29v7.2l-3.2 3V29l3.6 4.5H10.6L14.2 29V17.2L11 14.2z", "M14.2 17.2h11.6"],
+  n: ["M13 33.5c0-5.5 2.2-8.8 6.2-12.4-2.6.2-5.4 1.4-7.2 3.2l-2.6-3.4c1.2-5.4 5.8-10.6 11.4-11.6l1-3.3 2.4 3.4c5.4 1.6 8.6 7.2 8.6 14v10.1z", "M17.5 13.6h.01"],
+  b: ["M20 4.2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM20 8.6c5.4 3.6 7.6 8 6.2 12.4H13.8c-1.4-4.4.8-8.8 6.2-12.4zM14.6 21h10.8l2.4 12.5H12.2z", "M21.6 12.4l-3.4 4"],
+  q: ["M9 12.5a2 2 0 1 1 .01 0zM15 9.5a2 2 0 1 1 .01 0zM20 8a2 2 0 1 1 .01 0zM25 9.5a2 2 0 1 1 .01 0zM31 12.5a2 2 0 1 1 .01 0zM9.5 14l5.4 4.2L15.6 11l4.4 6.6L24.4 11l.7 7.2 5.4-4.2-3.4 11.5H12.9zM13 25.5h14l1.8 8H11.2z"],
+  k: ["M18.8 2.5h2.4v3h3v2.4h-3v3.3h-2.4V7.9h-3V5.5h3zM20 11.4c5.6 0 8.6 4.2 7 10.6H13c-1.6-6.4 1.4-10.6 7-10.6zM13.6 22h12.8l2.2 11.5H11.4z"],
+};
+function Piece({ c }) {
+  const white = c === c.toUpperCase();
+  const [body, detail] = SHAPE[c.toLowerCase()];
+  return (
+    <svg viewBox="0 0 40 40" className={`ch-piece ch-piece--${white ? "w" : "b"}`} aria-hidden="true">
+      <path d={`${body}${PLINTH}`} className="ch-body" />
+      {detail && <path d={detail} className="ch-line" />}
+    </svg>
+  );
+}
+
+// The look: an ivory and slate-blue board in a dark frame, file and rank
+// written into the edge squares; the last move tinted gold, a king in check
+// glowing red.
+const LIGHT = "#eef1f6", DARK = "#7f97b8";
+// A piece never takes a tap; the square under the finger does. A piece
+// still sliding from the last move lies over another square for a moment.
+const CSS = `
+.ch-sq { position: relative; cursor: pointer; overflow: visible !important; }
+.ch-hold { pointer-events: none; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1; }
+.ch-piece { width: 86%; height: 86%; filter: drop-shadow(0 1.5px 1px rgb(15 23 42 / 0.45)); }
+.ch-piece--w .ch-body { fill: #fffdf7; stroke: #1f2937; stroke-width: 1.6; stroke-linejoin: round; }
+.ch-piece--w .ch-line { fill: none; stroke: #1f2937; stroke-width: 1.4; stroke-linecap: round; }
+.ch-piece--b .ch-body { fill: #1f2328; stroke: #05070a; stroke-width: 1.4; stroke-linejoin: round; }
+.ch-piece--b .ch-line { fill: none; stroke: #9ca3af; stroke-width: 1.4; stroke-linecap: round; }
+.ch-tint { position: absolute; inset: 0; pointer-events: none; }
+.ch-dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(15 23 42 / 0.32); pointer-events: none; }
+.ch-ring { position: absolute; inset: 5%; border-radius: 50%; box-shadow: inset 0 0 0 0.16em rgb(15 23 42 / 0.35); pointer-events: none; }
+.ch-coord { position: absolute; font: 700 11px/1 ui-rounded, system-ui, sans-serif; color: #cbd5e1; background: #1e293b; padding: 0 1px; border-radius: 2px; pointer-events: none; }
+.ch-file { left: 50%; bottom: -13px; transform: translateX(-50%); }
+.ch-rank { top: 50%; left: -12px; transform: translateY(-50%); }
+.ch-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 30px; }
+.ch-chip { min-width: 0; max-width: 48%; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; background: rgb(255 255 255 / 0.06); font-size: clamp(12px, 4cqmin, 15px); font-weight: 700; opacity: 0.6; transition: opacity 0.3s var(--s-ease-out), background 0.3s var(--s-ease-out), box-shadow 0.3s var(--s-ease-out); }
+.ch-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-chip svg { flex: none; width: 1.6em; height: 1.6em; filter: none; }
+.ch-chip--on { opacity: 1; background: rgb(255 255 255 / 0.14); box-shadow: 0 0 0 1.5px #e7b56a; }
+.ch-chip--won { opacity: 1; background: rgb(253 230 138 / 0.18); box-shadow: 0 0 0 2px #fde68a; }
+.ch-chip--wait { opacity: 0.8; background: transparent; box-shadow: none; outline: 1.5px dashed rgb(255 255 255 / 0.4); outline-offset: -1.5px; padding: 3px 12px; animation: ch-wait 1.8s var(--s-ease-in-out) infinite alternate; }
+@keyframes ch-wait { from { opacity: 0.45; } to { opacity: 0.9; } }
+.ch-foot .s-button { flex: 1 1 0; min-width: 0; max-width: 62%; padding: 0 6px; font-size: clamp(12px, 4cqmin, 15px); }
+.ch-foot .ch-chip + .s-button, .ch-foot .s-button + .ch-chip { flex: 0 1 auto; }
+.ch-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-btn svg { flex: none; width: 1.35em; height: 1.35em; filter: none; }
+.ch-btn .ch-piece--b .ch-body, .ch-chip .ch-piece--b .ch-body { stroke: #cbd5e1; stroke-width: 2; }
+@media (prefers-reduced-motion: reduce) { .ch-chip { transition: none; } .ch-chip--wait { animation: none; } }
+.ch-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+`;
+
 const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 
 // The post's own words, in the language of whoever is looking at it. What
@@ -115,7 +176,8 @@ const WORDS = {
     drawn: { repetition: "Нічия · позиція втретє", fifty: "Нічия · 50 ходів без взяття", material: "Нічия · нема чим матувати" },
     turn: (c) => `Хід ${c === "w" ? "білих" : "чорних"}`, free: "колір вільний", check: "шах",
     plays: (n, c) => `${n} грає ${c === "w" ? "білими" : "чорними"}`,
-    playWhite: "Грати білими", playBlack: "Грати чорними", noMoves: "Ходів ще немає",
+    playWhite: "Грати білими", playBlack: "Грати чорними", noMoves: "Ходів ще немає", you: "ви",
+    title: "Шахи", waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, c) => `Ходить ${n} (${c === "w" ? "білі" : "чорні"})`, side: { w: "білі", b: "чорні" }, You: "Ви",
     moves: (n) => `Ходів: ${n}`, newGame: "Нова партія", resign: "Здатися", fresh: "Нова партія · хід білих",
   },
   ru: {
@@ -126,7 +188,8 @@ const WORDS = {
     drawn: { repetition: "Ничья · позиция в третий раз", fifty: "Ничья · 50 ходов без взятия", material: "Ничья · нечем ставить мат" },
     turn: (c) => `Ход ${c === "w" ? "белых" : "чёрных"}`, free: "цвет свободен", check: "шах",
     plays: (n, c) => `${n} играет ${c === "w" ? "белыми" : "чёрными"}`,
-    playWhite: "Играть белыми", playBlack: "Играть чёрными", noMoves: "Ходов пока нет",
+    playWhite: "Играть белыми", playBlack: "Играть чёрными", noMoves: "Ходов пока нет", you: "вы",
+    title: "Шахматы", waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, c) => `Ходит ${n} (${c === "w" ? "белые" : "чёрные"})`, side: { w: "белые", b: "чёрные" }, You: "Вы",
     moves: (n) => `Ходов: ${n}`, newGame: "Новая партия", resign: "Сдаться", fresh: "Новая партия · ход белых",
   },
   en: {
@@ -137,7 +200,8 @@ const WORDS = {
     drawn: { repetition: "Draw · the same position three times", fifty: "Draw · fifty moves without a capture", material: "Draw · nothing left to mate with" },
     turn: (c) => `${c === "w" ? "White" : "Black"} to move`, free: "seat open", check: "check",
     plays: (n, c) => `${n} plays ${c === "w" ? "White" : "Black"}`,
-    playWhite: "Play White", playBlack: "Play Black", noMoves: "No moves yet",
+    playWhite: "Play White", playBlack: "Play Black", noMoves: "No moves yet", you: "you",
+    title: "Chess", waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, c) => `${n} to move (${c === "w" ? "White" : "Black"})`, side: { w: "White", b: "Black" }, You: "You",
     moves: (n) => `Moves: ${n}`, newGame: "New game", resign: "Resign", fresh: "New game · White to move",
   },
 };
@@ -147,6 +211,8 @@ const WORDS = {
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
 // The line an action writes to the card, once per language, so each reader's
 // phone shows its own (§ 5.68).
+// A side's name as a button says it: «Світлі», not «світлі».
+const up = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
 
 // Getting up, and calling someone to the free seat, so a game never stays with
@@ -248,26 +314,87 @@ export default function App() {
   const mine = !over && !!me && (who[pos.turn] === me || free);
   const targets = sel != null && mine ? legal(pos, sel) : [];
   // Black plays from the bottom of the board, as at a real table.
-  const flip = who.b === me && who.w !== me;
+  // Your side at the bottom — and, before you sit, the side still open to
+  // you: the moment someone takes White, everyone else sees the board from
+  // Black. A watcher in a full room keeps White's view.
+  const flip = (who.b === me && who.w !== me) || (!myColour && Boolean(me) && Boolean(who.w) && !who.b);
 
   // A selection belongs to the position it was made in.
   useEffect(() => setSel(null), [key, over]);
   // A move that lands while the post is open is heard by the player who did
   // not make it; the end, by both.
+  // A move made while the post is open: the piece slides from its square to
+  // the new one (the rook too, when the king castles); a capture lands with
+  // a puff of dust. The piece is drawn on its new square at once and moved
+  // back to where it came from for the slide, so nothing waits on the motion.
+  const at = (i) => (flip ? 63 - i : i);
+  const slide = (f, t, delay = 0) => {
+    const cell = document.querySelector(`[data-sq="${t}"]`);
+    const hold = cell?.querySelector(".ch-hold");
+    if (!hold) return;
+    const dc = (at(f) & 7) - (at(t) & 7), dr = (at(f) >> 3) - (at(t) >> 3);
+    cell.style.zIndex = "3";
+    const time = 220 + Math.min(260, Math.hypot(dc, dr) * 45);
+    animate(hold, [{ transform: `translate(${dc * 100}%, ${dr * 100}%)` }, { transform: "translate(0, 0)" }], { duration: time, delay, easing: EASE.inOut, fill: "none" })
+      .then(() => { cell.style.zIndex = ""; });
+    return time + delay;
+  };
   useChanged(log.length, (n, before) => {
-    if (n > before && myColour && last?.by !== me) { sound("tap"); haptic("light"); }
+    if (n <= before || !last) return;
+    const landed = slide(last.f, last.t);
+    const piece = pos.b[last.t]?.toLowerCase();
+    if (piece === "k" && Math.abs(last.t - last.f) === 2) slide(last.t > last.f ? last.f + 3 : last.f - 4, (last.f + last.t) / 2, 60);
+    const previous = replay(moves.slice(0, -1), who).pos;
+    if (step(previous, last.f, last.t).cap && landed) {
+      setTimeout(() => {
+        const board = document.querySelector(".s-board"), cell = document.querySelector(`[data-sq="${last.t}"]`);
+        if (!board || !cell) return;
+        const b = board.getBoundingClientRect(), c = cell.getBoundingClientRect();
+        burst(board, { from: [(c.left + c.width / 2 - b.left) / b.width, (c.top + c.height / 2 - b.top) / b.height], colors: ["#cbd5e1", "#94a3b8", "#f8fafc"], count: 10, spread: 0.1 });
+      }, landed - 40);
+    }
+    if (myColour && last.by !== me) { sound("tap"); haptic("light"); }
   });
   const result = state.resigned ? (state.resigned === "w" ? "b" : "w") : stuck && check ? opp(pos.turn) : stuck || draw ? "draw" : "";
   useChanged(result, (now) => {
+    if (now && now !== "draw") setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.45], count: 30 }), 450);
     if (!now || !myColour) return;
     sound(now === myColour ? "win" : now === "draw" ? "pop" : "lose");
     haptic(now === myColour ? "success" : "light");
   });
+  // The board turns over once when this phone's side changes: the board
+  // spins half a turn while every piece spins back, so they stay upright.
+  useChanged(flip ? "black" : "white", () => {
+    const board = document.querySelector(".s-board");
+    const turn = { duration: 620, easing: EASE.inOut, fill: "none" };
+    // Smaller while it turns, so its corners stay inside the post.
+    animate(board, [{ transform: "rotate(-180deg) scale(1)" }, { transform: "rotate(-90deg) scale(0.7)" }, { transform: "rotate(0deg) scale(1)" }], turn);
+    board?.querySelectorAll(".ch-hold, .ch-coord").forEach((el) => {
+      const base = el.classList.contains("ch-file") ? "translateX(-50%) " : el.classList.contains("ch-rank") ? "translateY(-50%) " : "";
+      animate(el, [{ transform: `${base}rotate(180deg)` }, { transform: `${base}rotate(0deg)` }], turn);
+    });
+  });
   const kingSq = check ? kingOf(pos) : -1;
   // «Check» before the name: at the end of a long one it was cut off.
-  const title = over ?? `${w.turn(pos.turn)}${check ? " · " + w.check : ""}${who[pos.turn] ? " · " + name(who[pos.turn]) : " · " + w.free}`;
+  // The head says what this phone should know: the game's name before
+  // anyone sits, «waiting» to the one who sat, who plays which colour to the
+  // rest; then whose move it is — a name, never «a colour is free».
+  const firstName = (id) => name(id)?.split(" ")[0];
+  const alone = Boolean(who.w) !== Boolean(who.b);
+  const head = !who.w && !who.b ? w.title
+    : who[pos.turn] === me ? w.yourMove
+    : alone ? (myColour ? w.waiting : w.plays(firstName(who.w ?? who.b), who.w ? "w" : "b"))
+    : myColour ? w.movesN(firstName(who[pos.turn]))
+    : w.movesAs(firstName(who[pos.turn]), pos.turn);
+  const title = over ?? `${head}${check ? " · " + w.check : ""}`;
 
-  const claim = (c) => apply({ batch: { ops: [{ setIfAbsent: { path: ["seats", c], value: me } }, stamp] } }, summary({ line: every((w) => w.plays(name(me), c)) }));
+  // Taking a colour from its button; whoever already sits is told.
+  const claim = (c) => {
+    const other = who[opp(c)];
+    apply({ batch: { ops: [{ setIfAbsent: { path: ["seats", c], value: me } }, stamp] } }, summary({ line: every((w) => w.plays(name(me), c)), ...(other && other !== me ? { mention: [other] } : {}) }));
+    sound("tap");
+    haptic("light");
+  };
   const tap = (i) => {
     if (targets.includes(i)) {
       const item = { id: Math.random().toString(36).slice(2, 8), f: sel, t: i, by: me };
@@ -311,18 +438,36 @@ export default function App() {
   // — drawn UNDER the fill: a 1 px stroke over it filled the fine inner lines
   // of the white king and rooks, and they read as black pieces (§ 5.80). A
   // square a piece may take is ringed; a dot on a piece was lost on black.
+  const winner = result === "w" || result === "b" ? result : null;
+  const chip = (c) => (
+    // The king says the colour; the chip holds the name, whole, and says
+    // the colour aloud — a name and a colour word cut each other off.
+    <span role="img" aria-label={`${who[c] === me ? w.You : firstName(who[c])} · ${w.side[c]}`} className={`ch-chip${winner === c ? " ch-chip--won" : !over && !alone && pos.turn === c ? " ch-chip--on" : ""}`}>
+      <Piece c={c === "w" ? "K" : "k"} />
+      <b aria-hidden="true">{who[c] === me ? w.You : firstName(who[c])}</b>
+    </span>
+  );
+  // An empty seat is an invitation: a button to take it, or — on the phone
+  // of the one already sitting — a quiet «waiting».
+  const seatButton = (c) => (
+    <Button key={c} variant="secondary" onPress={() => claim(c)}>
+      <span className="ch-btn" aria-hidden="true"><Piece c={c === "w" ? "P" : "p"} />{c === "w" ? w.white : w.black}</span><span className="ch-sr">{c === "w" ? w.playWhite : w.playBlack}</span>
+    </Button>
+  );
+  const seat = (c) => (who[c] ? chip(c) : myColour || !me ? <span key={c} className="ch-chip ch-chip--wait"><b>{w.waitChip}</b></span> : seatButton(c));
+  const order = flip ? [...pos.b.keys()].reverse() : [...pos.b.keys()];
   return (
-    <Scene theme="board">
+    <Scene theme="board" bg="radial-gradient(120% 90% at 50% 0%, #334155, #0f172a 75%)">
+      <style>{CSS}</style>
       <Stack>
         <div style={{ paddingRight: 34, minWidth: 0 }}>
           <Text variant="title" truncate>{title}</Text>
         </div>
-        <Board cols={8} style={{ boxShadow: "0 0 0 3px #1a100a" }}>
-          {(flip ? [...pos.b.keys()].reverse() : [...pos.b.keys()]).map((i) => {
+        <Board cols={8} style={{ borderRadius: 4, overflow: "visible", boxShadow: "0 0 0 14px #1e293b, 0 0 0 15px #475569, 0 14px 26px rgb(0 0 0 / 0.45)", margin: "16px" }}>
+          {order.map((i, v) => {
             const c = pos.b[i];
             const dark = ((i >> 3) + (i & 7)) % 2 === 1, s = side(c);
             const lastSq = last && (i === last.f || i === last.t);
-            const bg = i === kingSq ? "#dc2626" : i === sel ? "#e7b56a" : lastSq ? (dark ? "#b9a23a" : "#d8ce6a") : dark ? "#b0784f" : "#eed7b5";
             const target = targets.includes(i);
             return (
               <div
@@ -331,23 +476,24 @@ export default function App() {
                 role="gridcell"
                 aria-label={s ? `${sq(i)}, ${w.piece[c.toLowerCase()]}, ${s === "w" ? w.white : w.black}` : sq(i)}
                 onClick={() => tap(i)}
-                style={{ background: bg, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: target && s ? "inset 0 0 0 3px rgb(43 27 18 / 0.6)" : undefined }}
+                className="ch-sq"
+                style={{ background: dark ? DARK : LIGHT }}
               >
-                {s && <span style={{ color: s === "w" ? "#fffdf7" : "#1c1917", WebkitTextStroke: s === "w" ? "1.6px #2b1b10" : "1px #1c1917", paintOrder: "stroke fill", fontFamily: "ui-serif, Georgia, serif" }}>{GLYPH[c.toLowerCase()]}</span>}
-                {target && !s && <span style={{ position: "absolute", width: "30%", height: "30%", borderRadius: "50%", background: "rgb(43 27 18 / 0.45)" }} />}
+                {(lastSq || i === sel) && <span className="ch-tint" style={{ background: i === sel ? "rgb(231 181 106 / 0.75)" : "rgb(250 204 21 / 0.38)" }} />}
+                {i === kingSq && <span className="ch-tint" style={{ background: "radial-gradient(circle, #ef4444 0 30%, rgb(239 68 68 / 0.5) 55%, transparent 75%)" }} />}
+                {v >= 56 && <span className="ch-coord ch-file">{sq(i)[0]}</span>}
+                {v % 8 === 0 && <span className="ch-coord ch-rank">{sq(i)[1]}</span>}
+                {s && <span className="ch-hold"><Piece c={c} /></span>}
+                {target && (s ? <span className="ch-ring" /> : <span className="ch-dot" />)}
               </div>
             );
           })}
         </Board>
+        <div className="ch-foot">
+          {seat("w")}
+          {seat("b")}
+        </div>
         <Only in="expanded">
-          <Row between>
-            <Button variant={who.w ? "secondary" : "primary"} disabled={!!who.w || !!myColour || !me} onPress={() => claim("w")}>
-              {who.w ? `${w.white} · ${name(who.w)}` : w.playWhite}
-            </Button>
-            <Button variant={who.b ? "secondary" : "primary"} disabled={!!who.b || !!myColour || !me} onPress={() => claim("b")}>
-              {who.b ? `${w.black} · ${name(who.b)}` : w.playBlack}
-            </Button>
-          </Row>
           {/* The moves in a strip, not a share of the screen: as a Fill it
               took half the height and the board shrank to 266 of 402 px. */}
           <Fill scroll style={{ flex: "0 1 auto", maxHeight: 132 }}>

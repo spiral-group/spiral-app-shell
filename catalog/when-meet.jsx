@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Spiral, useSharedState, useOwnState, useRoomMembers, useNow, useExpand, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Grid, Row, Text, Meta, Button, List, Avatar, Only } from "@spiral/ui";
+import { Scene, Stack, Fill, Row, Text, Meta, Button, List, Avatar, Only } from "@spiral/ui";
+import { burst } from "@spiral/play";
 
 // THE OWNER'S WORDS. The agent writes them from the owner's answer — what the
 // meeting is, the days and the times — as plain strings in the owner's
@@ -19,7 +20,6 @@ const PLAN = {
   ],
 };
 const ROW_DAYS = 4; // what the chat's row has room for; the full view shows them all
-const CELL = "clamp(40px, 10cqh, 60px)"; // a finger's width in a row, more where there is room
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
@@ -55,6 +55,37 @@ const comingWeek = (now) =>
     d.setDate(d.getDate() + i + 1);
     return iso(d);
   });
+
+const CSS = `
+.wm{--wm-ink:#2B2350;--wm-red:#C42235}
+.wm-title{color:var(--wm-ink)!important;font-family:ui-rounded,-apple-system,system-ui,sans-serif!important;font-weight:800!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wm-grid{position:relative;display:flex;flex-direction:column;gap:clamp(4px,1.6cqi,7px);flex:1 1 0;min-height:0;max-height:clamp(150px,70cqh,420px)}
+.wm-row{display:flex;gap:clamp(4px,1.6cqi,7px);flex:1 1 0;min-height:30px}
+.wm-row.wm-heads{flex:none;min-height:0}
+.wm-row > .wm-day,.wm-row > .wm-cell,.wm-row > .s-only > .wm-day,.wm-row > .s-only > .wm-cell{flex:1 1 0;min-width:0}
+html[data-spiral-viewport="expanded"] .wm-grid{flex:0 0 auto;max-height:none}
+html[data-spiral-viewport="expanded"] .wm-row:not(.wm-heads){flex:0 0 52px}
+.wm-day{display:flex;flex-direction:column;align-items:center;border-radius:9px;overflow:hidden;background:#fff;box-shadow:0 2px 6px rgb(43 35 80 / .12);line-height:1.05}
+.wm-day b{align-self:stretch;text-align:center;padding:2px 0;background:var(--wm-red);color:#fff;font-size:clamp(11px,3.4cqi,13px);font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.wm-day span{padding:2px 0 3px;color:var(--wm-ink);font-weight:800;font-size:clamp(15px,5.2cqi,20px);font-variant-numeric:tabular-nums}
+.wm-slot{flex:none;width:clamp(24px,8cqi,40px);display:flex;align-items:center;justify-content:center;font-size:clamp(12px,4cqi,15px);font-weight:700;color:var(--wm-ink)}
+.wm-cell{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:30px;border-radius:10px;cursor:pointer;background:rgb(255 255 255 / .55);box-shadow:inset 0 0 0 1.5px rgb(43 35 80 / .12);color:var(--wm-ink);font-weight:800;font-variant-numeric:tabular-nums;transition:background .45s var(--s-ease-out),box-shadow .2s,transform .15s var(--s-ease-out);-webkit-tap-highlight-color:transparent}
+.wm-cell:active{transform:scale(.92)}
+.wm-cell.warm{background:color-mix(in srgb,#FF6B3D var(--heat),#FFE7D6);box-shadow:inset 0 0 0 1.5px rgb(255 107 61 / .35)}
+.wm-cell.on{box-shadow:inset 0 0 0 2.5px var(--wm-ink)}
+.wm-cell.best{box-shadow:inset 0 0 0 2.5px var(--wm-ink),0 0 0 3px rgb(255 196 61 / .9),0 4px 12px rgb(255 107 61 / .45)}
+.wm-cell.best:not(.on){box-shadow:0 0 0 3px rgb(255 196 61 / .9),0 4px 12px rgb(255 107 61 / .45)}
+.wm-n{font-size:clamp(13px,4.4cqi,17px)}
+.wm-n.pop{animation:wm-pop .45s var(--s-ease-pop)}
+.wm-tick{position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--wm-ink);animation:wm-pop .4s var(--s-ease-pop)}
+.wm-best{min-height:18px;font-size:clamp(11px,3.7cqi,14px);font-weight:600;color:#5A4F86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wm-best.has{color:var(--wm-ink);font-weight:800}
+.wm .s-meta{color:#5A4F86!important}
+.wm .s-only > .wm-foot{padding-right:0!important}
+.wm-cap{color:#5A4F86!important}
+.wm .s-button--secondary{min-height:40px;background:#fff;color:var(--wm-ink);box-shadow:0 2px 6px rgb(43 35 80 / .14)}
+@keyframes wm-pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.2);opacity:1}100%{transform:scale(1)}}
+`;
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
@@ -92,11 +123,21 @@ export default function App() {
   const silent = people.filter((m) => !marks.some((x) => x.id === m.userId));
   const together = best !== undefined && people.length > 1 && best.n >= people.length;
 
+  // The time that suits the whole room: confetti from its cell.
+  const grid = useRef(null);
   useChanged(together ? best.k : "", (k) => {
-    if (k) { sound("win"); haptic("success"); }
+    if (!k) return;
+    sound("win");
+    haptic("success");
+    const host = grid.current?.getBoundingClientRect();
+    const at = grid.current?.querySelector(".wm-cell.best")?.getBoundingClientRect();
+    burst(grid.current, { from: host && at ? [(at.left + at.width / 2 - host.left) / host.width, (at.top + at.height / 2 - host.top) / host.height] : [0.5, 0.5], count: 26 });
   });
 
+  // The cell this phone just touched: its number pops.
+  const [popped, setPopped] = useState(null);
   const toggle = (k) => {
+    setPopped(k);
     const next = mine.includes(k) ? mine.filter((x) => x !== k) : [...mine, k];
     sound("tap");
     haptic("light");
@@ -120,13 +161,14 @@ export default function App() {
     apply({ set: { path: "reminded", value: true } }, summary({ line: every((w) => w.nudge(who)), mention: silent.map((m) => m.userId) }));
   };
 
-  // The heat: the scene's brass, as strong as the share of the room that is
-  // free. The ink turns dark where the brass is strong.
+  // The heat: a sunrise, from pale peach where one person is free to coral
+  // where the whole room is; the viewer's own times ringed in ink.
   const cell = (day, slot) => {
     const k = key(day, slot);
     const n = whoFree(k).length;
-    const heat = Math.round((n / total) * 100);
+    const heat = n / total;
     const on = mine.includes(k);
+    const top = best !== undefined && best.k === k;
     return (
       <div
         key={k}
@@ -134,50 +176,52 @@ export default function App() {
         aria-pressed={on}
         aria-label={w.cell(nameOfCell(day, slot), n, on)}
         onClick={() => toggle(k)}
-        style={{
-          height: CELL, minWidth: 40, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-          background: n ? `color-mix(in srgb, var(--s-accent) ${Math.max(heat, 30)}%, #2b1b12)` : "var(--s-control)",
-          boxShadow: on ? "inset 0 0 0 2px #ffffff" : "inset 0 0 0 1px var(--s-line)",
-          color: heat > 45 ? "#2b1b12" : "var(--s-fg)", fontWeight: 700, fontVariantNumeric: "tabular-nums",
-        }}
+        className={`wm-cell${on ? " on" : ""}${top ? " best" : ""}${n ? " warm" : ""}`}
+        style={{ "--heat": `${Math.round(25 + heat * 75)}%` }}
       >
-        {n || ""}
+        <span key={`${k}:${n}:${on}`} className={`wm-n${popped === k ? " pop" : ""}`}>{n || ""}</span>
+        {on && <i className="wm-tick" aria-hidden="true" />}
       </div>
     );
   };
   const head = (day) => (
-    <div key={day} style={{ height: CELL, display: "flex", flexDirection: "column", justifyContent: "center", lineHeight: 1.1 }}>
-      <Text variant="caption" align="center" style={{ fontSize: 12 }}>{weekday(day)}</Text>
-      <Text variant="caption" align="center" style={{ fontSize: 12, fontWeight: 700 }}>{dayOfMonth(day)}</Text>
+    <div key={day} className="wm-day">
+      <b>{weekday(day)}</b>
+      <span>{dayOfMonth(day)}</span>
     </div>
   );
   const inRow = (day, i, node) => (i < ROW_DAYS ? node : <Only key={day} in="expanded">{node}</Only>);
 
-  // A calendar on a walnut desk (§ 5.76): the week in brass, warmer where
-  // more people are free, the viewer's own times ringed.
+  // A wall calendar at sunrise: a tear-off sheet for every day, three times
+  // under each, warmer where more of the room is free.
   return (
-    <Scene theme="board">
-      <Stack>
-        <Text variant="title" truncate>{said(PLAN.title)}</Text>
+    <Scene theme="sky" bg="linear-gradient(170deg, #E9E4FF 0%, #FFE9DC 70%, #FFD9C2 100%)" className="wm">
+      <style>{CSS}</style>
+      <Stack gap={8}>
+        <Text variant="title" className="wm-title">{said(PLAN.title)}</Text>
         {days.length === 0 ? <Fill><Text variant="body">{w.syncing}</Text></Fill> : (
-          <Grid cols={Math.min(days.length, ROW_DAYS) + 1} expandedCols={days.length + 1}>
-            <div />
-            {days.map((day, i) => inRow(day, i, head(day)))}
-            {PLAN.slots.flatMap((slot) => [
-              <div key={slot.id} aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13 }}>{slot.short}</div>,
-              ...days.map((day, i) => inRow(`${day}|${slot.id}`, i, cell(day, slot))),
-            ])}
-          </Grid>
+          <div className="wm-grid" ref={grid}>
+            <div className="wm-row wm-heads">
+              <div className="wm-slot" />
+              {days.map((day, i) => inRow(day, i, head(day)))}
+            </div>
+            {PLAN.slots.map((slot) => (
+              <div key={slot.id} className="wm-row">
+                <div aria-hidden="true" className="wm-slot">{slot.short}</div>
+                {days.map((day, i) => inRow(`${day}|${slot.id}`, i, cell(day, slot)))}
+              </div>
+            ))}
+          </div>
         )}
-        <Meta truncate>{best ? w.best(nameOfCell(best.day, best.slot), best.n, total) : w.hint}</Meta>
+        <div className={`wm-best${best ? " has" : ""}`}>{best ? w.best(nameOfCell(best.day, best.slot), best.n, total) : w.hint}</div>
         <Only in="row">
-          <Row between>
+          <Row between align="center" className="wm-foot">
             <Meta truncate>{silent.length ? w.silent(silent.length) : ""}</Meta>
             {days.length > ROW_DAYS && <Button variant="secondary" onPress={() => expand()}>{w.allDays}</Button>}
           </Row>
         </Only>
         <Only in="expanded">
-          {ranked.length > 0 && <Text variant="caption">{w.bestTimes}</Text>}
+          {ranked.length > 0 && <Text variant="caption" className="wm-cap">{w.bestTimes}</Text>}
           <Fill scroll>
             <List items={ranked.slice(0, 5)} keyOf={(c) => c.k} separated>
               {(c) => (
@@ -191,7 +235,7 @@ export default function App() {
             </List>
           </Fill>
           {silent.length > 0 && Array.isArray(own.free) && (
-            <Row between>
+            <Row between align="center">
               <Meta truncate>{w.silent(silent.length)}</Meta>
               <Button variant="secondary" disabled={nudged} onPress={remind}>{nudged ? w.reminded : w.remind}</Button>
             </Row>

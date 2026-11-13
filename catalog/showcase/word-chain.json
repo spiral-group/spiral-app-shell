@@ -1,0 +1,95 @@
+{
+ "uk": {
+  "words": [
+   {
+    "id": "w1",
+    "w": "Кавун",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w2",
+    "w": "Небо",
+    "by": "@alice:example.org"
+   },
+   {
+    "id": "w3",
+    "w": "Острів",
+    "by": "@svetlana:example.org"
+   },
+   {
+    "id": "w4",
+    "w": "Вишня",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w5",
+    "w": "Яблуко",
+    "by": "@svetlana:example.org"
+   }
+  ],
+  "at": "@now-300000",
+  "best": 8
+ },
+ "ru": {
+  "words": [
+   {
+    "id": "w1",
+    "w": "Арбуз",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w2",
+    "w": "Зебра",
+    "by": "@alice:example.org"
+   },
+   {
+    "id": "w3",
+    "w": "Апельсин",
+    "by": "@svetlana:example.org"
+   },
+   {
+    "id": "w4",
+    "w": "Нос",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w5",
+    "w": "Сова",
+    "by": "@svetlana:example.org"
+   }
+  ],
+  "at": "@now-300000",
+  "best": 8
+ },
+ "en": {
+  "words": [
+   {
+    "id": "w1",
+    "w": "Sun",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w2",
+    "w": "Nest",
+    "by": "@alice:example.org"
+   },
+   {
+    "id": "w3",
+    "w": "Tiger",
+    "by": "@svetlana:example.org"
+   },
+   {
+    "id": "w4",
+    "w": "River",
+    "by": "@vasylyna:example.org"
+   },
+   {
+    "id": "w5",
+    "w": "Rain",
+    "by": "@svetlana:example.org"
+   }
+  ],
+  "at": "@now-300000",
+  "best": 8
+ }
+}

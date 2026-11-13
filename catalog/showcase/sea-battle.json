@@ -1,0 +1,138 @@
+{
+  "seats": {
+    "A": "@alice:example.org",
+    "B": "@vasylyna:example.org"
+  },
+  "game": 1,
+  "at": "@now-240000",
+  "shots": [
+    {
+      "id": "s1x27",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 27
+    },
+    {
+      "id": "s2x0",
+      "g": 1,
+      "by": "@vasylyna:example.org",
+      "c": 0
+    },
+    {
+      "id": "s3x5",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 5
+    },
+    {
+      "id": "s4x6",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 6
+    },
+    {
+      "id": "s5x13",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 13
+    },
+    {
+      "id": "s6x10",
+      "g": 1,
+      "by": "@vasylyna:example.org",
+      "c": 10
+    },
+    {
+      "id": "s7x11",
+      "g": 1,
+      "by": "@vasylyna:example.org",
+      "c": 11
+    },
+    {
+      "id": "s8x12",
+      "g": 1,
+      "by": "@vasylyna:example.org",
+      "c": 12
+    },
+    {
+      "id": "s9x26",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 26
+    },
+    {
+      "id": "sax34",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 34
+    },
+    {
+      "id": "sbx42",
+      "g": 1,
+      "by": "@alice:example.org",
+      "c": 42
+    },
+    {
+      "id": "scx36",
+      "g": 1,
+      "by": "@vasylyna:example.org",
+      "c": 36
+    }
+  ],
+  "by": {
+    "@alice:example.org": {
+      "sealed": {
+        "fleet1": "d29823a5e6d8dee7660602f8cd39f5e625672a9c73380daa96f3e92cddce9b74"
+      },
+      "answers": {
+        "s2x0": "miss",
+        "s6x10": "hit",
+        "s7x11": "hit",
+        "s8x12": "miss",
+        "scx36": "miss"
+      }
+    },
+    "@vasylyna:example.org": {
+      "sealed": {
+        "fleet1": "80682f19a0aad974000c1b306641f5714f25f8847c294842db4acc88c6f28f1f"
+      },
+      "answers": {
+        "s1x27": "miss",
+        "s3x5": "hit",
+        "s4x6": "sunk",
+        "s5x13": "miss",
+        "s9x26": "hit",
+        "sax34": "hit",
+        "sbx42": "miss"
+      }
+    }
+  },
+  "__private": {
+    "sealed": {
+      "fleet1": {
+        "v": [
+          [
+            9,
+            10,
+            11
+          ],
+          [
+            33,
+            41
+          ],
+          [
+            29,
+            30
+          ],
+          [
+            52
+          ],
+          [
+            62
+          ]
+        ],
+        "s": "5b1e0c9a7d3f42e18c6a0b2d4f7e9a13"
+      }
+    }
+  }
+}

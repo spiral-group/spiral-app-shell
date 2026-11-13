@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Button, Board, Only } from "@spiral/ui";
+import { Scene, Stack, Row, Text, Meta, Button, Board, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const N = 8;
 const FLEET = [3, 2, 2, 1, 1];
@@ -13,7 +14,7 @@ const WORDS = {
   uk: {
     ship: "корабель", water: "вода",
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
-    title: "Морський бій", setup: "Розставте флот", shuffle: "Перемішати", ready: "До бою!", fleetReady: "Флот на позиціях",
+    title: "Морський бій", waitsFor: (n) => `${n} чекає на суперника`, setup: "Розставте флот", shuffle: "Перемішати", ready: "До бою!", fleetReady: "Флот на позиціях",
     waitFleet: (n) => `${n} ще розставляє флот`, waitPlayer: "Чекаємо на суперника", yourShot: "Ваш постріл", theirShot: (n) => `Стріляє ${n}`,
     won: "Ви перемогли!", lost: (n) => `${n} перемагає`, wins: (n) => `${n} перемагає!`,
     score: (a, b) => `Влучань ${a}/${CELLS} · по вас ${b}/${CELLS}`, cols: "АБВГДЕЖЗ",
@@ -25,7 +26,7 @@ const WORDS = {
   ru: {
     ship: "корабль", water: "вода",
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
-    title: "Морской бой", setup: "Расставьте флот", shuffle: "Перемешать", ready: "В бой!", fleetReady: "Флот на позициях",
+    title: "Морской бой", waitsFor: (n) => `${n} ждёт соперника`, setup: "Расставьте флот", shuffle: "Перемешать", ready: "В бой!", fleetReady: "Флот на позициях",
     waitFleet: (n) => `${n} ещё расставляет флот`, waitPlayer: "Ждём соперника", yourShot: "Ваш выстрел", theirShot: (n) => `Стреляет ${n}`,
     won: "Вы победили!", lost: (n) => `${n} побеждает`, wins: (n) => `${n} побеждает!`,
     score: (a, b) => `Попаданий ${a}/${CELLS} · по вам ${b}/${CELLS}`, cols: "АБВГДЕЖЗ",
@@ -37,7 +38,7 @@ const WORDS = {
   en: {
     ship: "ship", water: "water",
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
-    title: "Sea battle", setup: "Place your fleet", shuffle: "Shuffle", ready: "Battle!", fleetReady: "Fleet in position",
+    title: "Sea battle", waitsFor: (n) => `${n} is waiting for an opponent`, setup: "Place your fleet", shuffle: "Shuffle", ready: "Battle!", fleetReady: "Fleet in position",
     waitFleet: (n) => `${n} is placing their fleet`, waitPlayer: "Waiting for an opponent", yourShot: "Your shot", theirShot: (n) => `${n} to fire`,
     won: "You won!", lost: (n) => `${n} wins`, wins: (n) => `${n} wins!`,
     score: (a, b) => `Hits ${a}/${CELLS} · on you ${b}/${CELLS}`, cols: "ABCDEFGH",
@@ -94,6 +95,57 @@ const answersFor = (ships, shots) => {
   });
 };
 const isFleet = (v) => Array.isArray(v) && v.length === FLEET.length && v.every((s) => Array.isArray(s) && s.every((x) => Number.isInteger(x) && x >= 0 && x < N * N));
+
+// The look: night water under a sweep of radar light. Ships are grey hulls
+// drawn whole — a rounded bow and stern, a deck line, a turret on the long
+// ones — a miss throws up a white splash ring, a hit an orange flash and
+// sparks, a sunk ship goes dark with a red cross over every piece.
+const CSS = `
+.sb-cell { position: relative; box-shadow: inset 0 0 0 0.5px rgb(186 230 253 / 0.14); overflow: visible !important; }
+.sb-cell--aim { cursor: crosshair; }
+.sb-cell--aim:active { background: rgb(186 230 253 / 0.18); }
+.sb-hull { position: absolute; inset: 14%; background: linear-gradient(180deg, #cbd5e1, #94a3b8 55%, #64748b); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 2px 3px rgb(2 6 23 / 0.5); }
+.sb-hull--h.sb-mid, .sb-hull--h.sb-start, .sb-hull--h.sb-end { left: -1px; right: -1px; }
+.sb-hull--v.sb-mid, .sb-hull--v.sb-start, .sb-hull--v.sb-end { top: -1px; bottom: -1px; }
+.sb-hull--h.sb-start { left: 14%; border-radius: 50% 0 0 50%; }
+.sb-hull--h.sb-end { right: 14%; border-radius: 0 40% 40% 0; }
+.sb-hull--v.sb-start { top: 14%; border-radius: 50% 50% 0 0; }
+.sb-hull--v.sb-end { bottom: 14%; border-radius: 0 0 40% 40%; }
+.sb-hull.sb-single { border-radius: 50%; inset: 20%; }
+.sb-hull::after { content: ""; position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; margin: -15% 0 0 -15%; border-radius: 50%; background: #475569; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35); }
+.sb-hull.sb-start::after, .sb-hull.sb-end::after { display: none; }
+.sb-hull--sunk { background: linear-gradient(180deg, #334155, #1e293b); box-shadow: none; }
+.sb-hull--sunk::after { background: #0f172a; }
+.sb-miss { width: 26%; height: 26%; border-radius: 50%; background: #e0f2fe; box-shadow: 0 0 0 0.12em rgb(224 242 254 / 0.25); }
+.sb-near { width: 16%; height: 16%; border-radius: 50%; background: rgb(224 242 254 / 0.35); }
+.sb-hit { position: relative; width: 62%; height: 62%; border-radius: 50%; background: radial-gradient(circle, #fde68a 0 18%, #fb923c 40%, #dc2626 70%, transparent 72%); }
+.sb-x { position: relative; width: 64%; height: 64%; }
+.sb-x::before, .sb-x::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 18%; margin-top: -9%; border-radius: 999px; background: #ef4444; box-shadow: 0 0 6px rgb(239 68 68 / 0.6); transform: rotate(45deg); }
+.sb-x::after { transform: rotate(-45deg); }
+.sb-aim { position: relative; width: 70%; height: 70%; border-radius: 50%; box-shadow: inset 0 0 0 0.09em #fde68a; animation: sb-aim 0.9s var(--s-ease-in-out) infinite alternate; }
+.sb-aim::before, .sb-aim::after { content: ""; position: absolute; background: #fde68a; }
+.sb-aim::before { left: 50%; top: -12%; bottom: -12%; width: 0.07em; margin-left: -0.035em; }
+.sb-aim::after { top: 50%; left: -12%; right: -12%; height: 0.07em; margin-top: -0.035em; }
+@keyframes sb-aim { from { transform: scale(0.8) rotate(0deg); opacity: 0.7; } to { transform: scale(1.05) rotate(45deg); opacity: 1; } }
+.sb-ring { position: absolute; left: 50%; top: 50%; width: 120%; height: 120%; margin: -60% 0 0 -60%; border-radius: 50%; box-shadow: inset 0 0 0 0.14em var(--ring, #e0f2fe); opacity: 0; pointer-events: none; z-index: 2; }
+.sb-last { box-shadow: inset 0 0 0 1.5px #fde68a, inset 0 0 0 0.5px rgb(186 230 253 / 0.14); }
+.sb-foot { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.sb-mini { flex: none; display: grid; grid-template-columns: repeat(${8}, 5px); padding: 2px; border-radius: 4px; background: #082f49; box-shadow: 0 0 0 1px rgb(125 211 252 / 0.35); }
+.sb-mini span { width: 5px; height: 5px; }
+@media (prefers-reduced-motion: reduce) { .sb-aim { animation: none; } }
+`;
+
+// Each piece of a ship: where it sits in its hull, so the bow and the stern
+// are drawn round and the middle flat.
+const partsOf = (ships) => {
+  const parts = {};
+  for (const ship of ships) {
+    const cells = [...ship].sort((a, b) => a - b);
+    const dir = cells.length > 1 && cells[1] - cells[0] === 1 ? "h" : "v";
+    cells.forEach((x, i) => { parts[x] = { dir, at: cells.length === 1 ? "single" : i === 0 ? "start" : i === cells.length - 1 ? "end" : "mid" }; });
+  }
+  return parts;
+};
 
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
@@ -258,9 +310,47 @@ export default function App() {
     return () => clearTimeout(t);
   }, [hold]);
 
+  // The shot lands where it is being watched: a miss throws up a white
+  // splash ring, a hit an orange flash with sparks and a jolt of the cell.
+  useChanged(answered, (now) => {
+    if (!now || !lastShot) return;
+    setTimeout(() => {
+      const board = document.querySelector(".s-board");
+      const at = board?.children[lastShot.c];
+      if (!at) return;
+      const ring = at.querySelector(".sb-ring");
+      const miss = lastAnswer === "miss";
+      if (ring) {
+        ring.style.setProperty("--ring", miss ? "#e0f2fe" : "#fb923c");
+        animate(ring, [{ transform: "scale(0.2)", opacity: 1 }, { transform: "scale(1.5)", opacity: 0 }], { duration: miss ? 650 : 520, easing: EASE.out, fill: "none" });
+      }
+      const mark = at.querySelector(".sb-miss, .sb-hit, .sb-x");
+      animate(mark, [{ transform: "scale(0)" }, { transform: "scale(1)" }], { easing: { stiffness: 420, damping: 16 }, fill: "none" });
+      if (!miss) {
+        animate(at, [{ transform: "translate(0, 0)" }, { transform: "translate(-2px, 1px)" }, { transform: "translate(2px, -1px)" }, { transform: "translate(-1px, 0)" }, { transform: "translate(0, 0)" }], { duration: 300, easing: EASE.out, fill: "none" });
+        const b = board.getBoundingClientRect(), c = at.getBoundingClientRect();
+        burst(board, { from: [(c.left + c.width / 2 - b.left) / b.width, (c.top + c.height / 2 - b.top) / b.height], colors: ["#fde68a", "#fb923c", "#ef4444", "#ffffff"], count: lastAnswer === "sunk" ? 26 : 14, spread: lastAnswer === "sunk" ? 0.32 : 0.18 });
+      }
+    }, 0);
+  });
+  // A battle won: the whole board flashes once and the confetti flies.
+  useChanged(winner ?? "", (now) => {
+    if (now) setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.4], count: 30 }), 500);
+  });
+
   // The fleet on the stocks: dealt on this phone, dealt again on «shuffle».
   const [draft, setDraft] = useState(place);
   const sealedHere = fleet.sealed.includes(me);
+  // Shuffled: the new fleet rises out of the water, a ship at a time.
+  const shuffle = () => {
+    const next = place();
+    setDraft(next);
+    haptic("light");
+    setTimeout(() => {
+      const board = document.querySelector(".s-board");
+      next.forEach((ship, k) => ship.forEach((x) => animate(board?.children[x]?.querySelector(".sb-hull"), [{ transform: "translateY(30%) scale(0.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, delay: k * 60, easing: EASE.out })));
+    }, 0);
+  };
   const setup = !sealedHere && (mySide !== null || !seats.full) && !winner;
 
   const launch = async () => {
@@ -338,7 +428,10 @@ export default function App() {
   const waters = (defender, shooter, withShips) => {
     const cells = Array.from({ length: N * N }, () => ({ ship: false, mark: "" }));
     const ships = withShips ? (defender === me ? (mine ?? (setup ? draft : [])) : fleet.opened[defender]) : undefined;
-    if (isFleet(ships)) ships.flat().forEach((x) => { cells[x].ship = true; });
+    if (isFleet(ships)) {
+      const parts = partsOf(ships);
+      ships.flat().forEach((x) => { cells[x].ship = true; cells[x].part = parts[x]; });
+    }
     const answers = answersOf(defender);
     const theirShots = shooter ? shotsBy(shooter) : [];
     const sunkCells = new Set();
@@ -386,7 +479,9 @@ export default function App() {
   };
 
   const title = winner ? (seats.who[winner] === me ? w.won : w.lost(first(seats.who[winner])))
-    : setup ? (mySide || !seats.who.A ? w.setup : w.title)
+    // Before the battle: «place your fleet» to a player, and to everyone
+    // else who is already waiting for them.
+    : setup ? (mySide || (!seats.who.A && !seats.who.B) ? w.setup : !seats.full ? w.waitsFor(first(seats.who.A ?? seats.who.B)) : w.title)
     : !battle ? w.fleetReady
     : myTurn || pending?.by === me ? w.yourShot : w.theirShot(first(seats.who[firingSide]));
   const status = liar ? w.cheat(first(liar))
@@ -396,45 +491,48 @@ export default function App() {
     : battle ? w.score(mySide ? hitsOn(them, me) : hitsA, mySide ? hitsOn(me, them) : hitsB)
     : seats.full && !mySide ? w.watch : "";
 
-  // A school exercise book (§ 5.76): a grid in blue ink, ships shaded in,
-  // a miss a dot, a hit a cross, a sunk ship ringed in red; the last shot
-  // circled, so it is found at a glance.
-  const INK = "#1e3a8a";
-  const cell = (x, i, tap) => (
-    <div
-      key={i}
-      role="gridcell"
-      aria-label={`${cellIn(w, i)}: ${x.mark === "✕" ? w.result.hit : x.mark === "•" || x.mark === "·" ? w.result.miss : x.ship ? w.ship : w.water}`}
-      onClick={tap ? () => fire(i) : undefined}
-      style={{
-        boxShadow: x.last ? "inset 0 0 0 2px #dc2626" : "inset 0 0 0 0.5px #93b4dd",
-        background: x.sunk ? "rgb(220 38 38 / 0.18)" : x.ship ? "rgb(30 58 138 / 0.78)" : "transparent",
-        color: x.ship && !x.sunk ? "#ffffff" : x.mark === "✕" ? "#b91c1c" : INK,
-        fontFamily: "\"Marker Felt\", Noteworthy, sans-serif", fontWeight: 700,
-        opacity: x.mark === "·" ? 0.5 : 1,
-      }}
-    >
-      {x.mark === "·" ? "•" : x.mark}
-    </div>
-  );
+  const cell = (x, i, tap) => {
+    const hit = x.mark === "✕";
+    return (
+      <div
+        key={i}
+        role="gridcell"
+        aria-label={`${cellIn(w, i)}: ${hit ? w.result.hit : x.mark === "•" || x.mark === "·" ? w.result.miss : x.ship ? w.ship : w.water}`}
+        onClick={tap ? () => fire(i) : undefined}
+        className={`sb-cell${tap ? " sb-cell--aim" : ""}${x.last ? " sb-last" : ""}`}
+      >
+        {(x.ship || x.sunk) && <span className={`sb-hull sb-hull--${x.part?.dir ?? "h"} sb-${x.part?.at ?? "single"}${x.sunk ? " sb-hull--sunk" : ""}`} />}
+        {x.mark === "•" && <span className="sb-miss" />}
+        {x.mark === "·" && <span className="sb-near" />}
+        {hit && (x.sunk || x.ship ? <span className="sb-x" /> : <span className="sb-hit" />)}
+        {x.mark === "?" && <span className="sb-aim" />}
+        {x.last && <span className="sb-ring" />}
+      </div>
+    );
+  };
   const mini = (cells) => (
-    <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: `repeat(${N}, 5px)`, gap: 0, border: "1px solid #93b4dd", flex: "0 0 auto" }}>
+    <div aria-hidden="true" className="sb-mini">
       {cells.map((x, i) => (
-        <span key={i} style={{ width: 5, height: 5, background: x.mark === "✕" ? "#dc2626" : x.ship ? INK : x.mark === "•" ? "#94a3b8" : "transparent" }} />
+        <span key={i} style={{ background: x.mark === "✕" ? "#ef4444" : x.ship ? "#94a3b8" : x.mark === "•" ? "rgb(224 242 254 / 0.45)" : "transparent", borderRadius: x.mark === "•" ? "50%" : 1 }} />
       ))}
     </div>
   );
+  const BOARD = {
+    borderRadius: 10,
+    background: "radial-gradient(90% 70% at 30% 20%, rgb(56 189 248 / 0.22), transparent 70%), repeating-radial-gradient(circle at 70% 120%, rgb(186 230 253 / 0.05) 0 2px, transparent 2px 14px), linear-gradient(180deg, #075985, #0c4a6e 60%, #082f49)",
+    boxShadow: "0 0 0 2px rgb(125 211 252 / 0.35), 0 10px 22px rgb(2 6 23 / 0.5)",
+    position: "relative",
+  };
 
   return (
-    <Scene theme="paper">
+    <Scene theme="arcade" bg="radial-gradient(120% 80% at 50% 0%, #0e3a5c, #071a2e 70%)">
+      <style>{CSS}</style>
       <Stack>
         <Text variant="title" truncate>{title}</Text>
-        <Fill>
-          <Board cols={N}>{shown.map((x, i) => cell(x, i, myTurn && !showingMine && !x.mark))}</Board>
-        </Fill>
+        <Board cols={N} style={BOARD}>{shown.map((x, i) => cell(x, i, myTurn && !showingMine && !x.mark))}</Board>
         {setup ? (
           <Row between>
-            <Button variant="secondary" onPress={() => { setDraft(place()); haptic("light"); }}>{w.shuffle}</Button>
+            <Button variant="secondary" onPress={shuffle}>{w.shuffle}</Button>
             <Button onPress={launch}>{w.ready}</Button>
           </Row>
         ) : winner ? (
@@ -443,10 +541,10 @@ export default function App() {
             <Button onPress={reset}>{w.newGame}</Button>
           </Row>
         ) : (
-          <Row>
+          <div className="sb-foot">
             {miniShown && mini(miniShown)}
             <Meta truncate style={{ minWidth: 0 }}>{status}</Meta>
-          </Row>
+          </div>
         )}
         <Only in="expanded">
           <Meta>{seats.who.A ? first(seats.who.A) : "—"} {hitsA}/{CELLS} · {seats.who.B ? first(seats.who.B) : "—"} {hitsB}/{CELLS}</Meta>

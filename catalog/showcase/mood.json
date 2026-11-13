@@ -1,0 +1,6 @@
+{
+  "by": {
+    "@vasylyna:example.org": { "mood": "great" },
+    "@svetlana:example.org": { "mood": "good" }
+  }
+}

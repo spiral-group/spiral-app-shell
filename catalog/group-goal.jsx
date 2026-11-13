@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
-import { Scene, Stack, Fill, Row, Text, Meta, Hero, Card, Progress, Counter, Button, Leaderboard, Only } from "@spiral/ui";
+import { Scene, Stack, Row, Text, Meta, Avatar, Counter, Button, Leaderboard, Only } from "@spiral/ui";
+import { burst } from "@spiral/play";
 
 // THE OWNER'S WORDS. The agent writes them from the owner's answer — what the
 // room is working towards, how much, and in what — as plain strings in the
@@ -37,10 +38,36 @@ const said = (words, l = language()) =>
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w, l)]));
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
+// The mountain: a main peak with a shoulder on each side, its summit at (150, 22).
+const PEAK = "M20 160 L86 90 L102 100 L150 22 L194 90 L214 80 L280 160 Z";
+
 const CSS = `
-@keyframes gg-rise { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-60cqh) rotate(40deg); opacity: 0; } }
-.gg-bit { position: absolute; bottom: 0; animation: gg-rise 1.6s ease-out var(--delay) both; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .gg-bit { display: none; } }
+.gg-title{color:#fff!important;font-family:ui-rounded,-apple-system,system-ui,sans-serif!important;font-weight:800!important;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.15!important}
+.gg-stage{position:relative;flex:1 1 0;min-height:0;overflow:hidden;border-radius:14px;container-type:size}
+.gg-art{position:absolute;inset:0;width:100%;height:100%;display:block}
+.gg-climbed{transform-box:fill-box;transform-origin:50% 100%;transition:transform .9s var(--s-ease-out)}
+.gg-me{transition:transform .9s var(--s-ease-out)}
+.gg-cloth{transform-box:fill-box;transform-origin:0 50%}
+.gg.top .gg-cloth{animation:gg-wave 1.2s ease-in-out infinite}
+.gg-score{position:absolute;left:10px;top:6px;display:flex;align-items:baseline;gap:5px;color:#fff;font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgb(0 0 0 / .35)}
+.gg-score b{display:inline-block;font-size:clamp(26px,13cqh,44px);font-weight:800;line-height:1;animation:gg-in .45s var(--s-ease-pop)}
+.gg-score span{font-size:clamp(12px,6cqh,16px);font-weight:700;color:#E0E7FF}
+.gg-left{position:absolute;left:10px;top:calc(8px + clamp(28px,14cqh,46px));font-size:clamp(11px,6cqh,14px);font-weight:600;color:#E0E7FF;text-shadow:0 1px 4px rgb(0 0 0 / .4)}
+.gg.top .gg-left{color:#FDE68A;font-weight:800}
+.gg-team{display:flex;gap:6px;min-height:28px;overflow:hidden;align-items:center}
+.gg-chip{display:flex;align-items:center;gap:6px;flex:none;padding:3px 10px 3px 3px;border-radius:999px;background:rgb(15 18 48 / .55);color:#fff;font-size:clamp(11px,3.6cqi,13px);animation:gg-in .4s var(--s-ease-out) both}
+.gg-chip.me{box-shadow:inset 0 0 0 1.5px #FDE68A}
+.gg-who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gg-chip b{flex:none;font-weight:800;color:#FDE68A}
+.gg-more{color:#E0E7FF;font-size:12px;font-weight:700}
+.gg .s-counter button{width:40px;height:40px;background:rgb(255 255 255 / .14);color:#fff}
+.gg .s-counter__value{color:#fff!important;font-weight:800;min-width:3ch}
+.gg .s-button--primary{flex:1 1 auto;margin-left:10px;background:#FDE68A;color:#1C2550;font-weight:800;box-shadow:0 3px 0 #C99A1E;transition:transform .15s var(--s-ease-out)}
+.gg .s-button--primary:active:not(:disabled){transform:translateY(2px) scale(.98)}
+.gg .s-button--secondary{background:rgb(255 255 255 / .14);color:#fff}
+@keyframes gg-in{from{transform:translateY(6px) scale(.85);opacity:0}to{transform:none;opacity:1}}
+@keyframes gg-wave{50%{transform:scaleX(.7) skewY(6deg)}}
+html[data-spiral-viewport="expanded"] .gg-stage{flex:0 0 52%}
 `;
 
 export default function App() {
@@ -67,12 +94,13 @@ export default function App() {
   const reached = total >= GOAL.target;
 
   const [amount, setAmount] = useState(GOAL.step);
-  const [party, setParty] = useState(0);
   const [failed, setFailed] = useState(false);
+  // The summit reached while the post is open: confetti from the flag.
+  const stage = useRef(null);
   useChanged(reached ? 1 : 0, (now) => {
     if (!now) return;
-    setParty((n) => n + 1);
     sound("win");
+    burst(stage.current, { from: [0.5, 0.12], count: 34 });
   });
 
   const add = () => {
@@ -102,32 +130,76 @@ export default function App() {
   const most = Math.floor(GOAL.target / GOAL.step) * GOAL.step;
   const stepTo = (n) => setAmount(amount + Math.sign(n - amount) * GOAL.step);
 
-  // A pitch under floodlights (§ 5.76) with the stadium's scoreboard on it:
-  // a team's number, a bar, and everyone's part beneath.
+  // How high the room has climbed: 0 at the foot, 1 on the summit.
+  const p = Math.max(0, Math.min(1, total / GOAL.target));
+  // The room's marker walks the trail: placed where it stands on open, and
+  // carried up the path when the number grows.
+  const trail = useRef(null);
+  const marker = useRef(null);
+  const placed = useRef(false);
+  useEffect(() => {
+    const path = trail.current;
+    const el = marker.current;
+    if (!path || !el || typeof path.getPointAtLength !== "function") return;
+    const at = path.getPointAtLength(path.getTotalLength() * p);
+    el.style.transition = placed.current ? "" : "none";
+    el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    placed.current = true;
+  }, [p]);
+
+  // A mountain at dusk: the room climbs it together, the climbed slope
+  // glows gold, and the flag on the summit waves when they get there.
   return (
-    <Scene theme="field">
+    <Scene theme="night" bg="linear-gradient(180deg, #1C2550 0%, #3B3F7A 55%, #8C5A86 100%)" className={`gg${reached ? " top" : ""}`}>
       <style>{CSS}</style>
-      <Stack>
-        <Text variant="title" truncate>{said(GOAL.name)}</Text>
-        <Card tone="night" center motion="none" style={{ flex: "none" }}>
-          <Hero style={{ fontVariantNumeric: "tabular-nums" }}>{number(total)}<span style={{ fontSize: "0.45em" }}> / {number(GOAL.target)} {unit}</span></Hero>
-          <Progress value={total / GOAL.target} label={said(GOAL.name)} />
-          <Text variant="caption">{reached ? w.reached : w.left(number(GOAL.target - total), unit)}</Text>
-          {party > 0 && Array.from({ length: 10 }, (_, i) => (
-            <span key={`${party}-${i}`} className="gg-bit" aria-hidden="true" style={{ left: `${5 + i * 9.5}%`, "--delay": `${(i % 5) * 0.12}s` }}>{i % 2 ? "🎉" : "⭐"}</span>
+      <Stack gap={8}>
+        <Text variant="title" className="gg-title">{said(GOAL.name)}</Text>
+        <div className="gg-stage" ref={stage}>
+          <svg className="gg-art" viewBox="0 0 300 160" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+            <defs>
+              <clipPath id="gg-peak"><path d={PEAK} /></clipPath>
+              <linearGradient id="gg-gold" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor="#F59E0B" /><stop offset="1" stopColor="#FDE68A" /></linearGradient>
+            </defs>
+            <circle cx="248" cy="34" r="13" fill="#FFE9B0" opacity=".9" />
+            <path d="M-20 160 L40 104 L78 132 L118 96 L170 160 Z" fill="#2A2F5E" />
+            <path d={PEAK} fill="#4A4F8C" />
+            <g clipPath="url(#gg-peak)">
+              <rect className="gg-climbed" x="0" y="22" width="300" height="138" fill="url(#gg-gold)" style={{ transform: `scaleY(${p})` }} />
+              <path d="M150 22 L136 44 L146 40 L150 50 L156 40 L166 46 Z" fill="#fff" opacity=".92" />
+            </g>
+            <path ref={trail} d="M40 150 Q80 140 70 122 T110 96 T128 66 T150 26" fill="none" stroke="rgb(255 255 255 / .45)" strokeWidth="1.6" strokeDasharray="3 4" />
+            <path d="M190 160 L232 118 L262 140 L300 108 L320 160 Z" fill="#2F3466" />
+            <g className="gg-flag">
+              <line x1="150" y1="22" x2="150" y2="4" stroke="#E5E7EB" strokeWidth="1.6" />
+              <path className="gg-cloth" d="M150 4 L166 8 L150 13 Z" fill={reached ? "#F43F5E" : "#94A3B8"} />
+            </g>
+            <g className="gg-me" ref={marker}>
+              <circle r="6.5" fill="#fff" />
+              <circle r="4.2" fill="#F43F5E" />
+            </g>
+          </svg>
+          <div className="gg-score">
+            <b key={total}>{number(total)}</b>
+            <span>/ {number(GOAL.target)} {unit}</span>
+          </div>
+          <div className="gg-left">{reached ? w.reached : total ? w.left(number(GOAL.target - total), unit) : w.first}</div>
+        </div>
+        <div className="gg-team">
+          {shares.slice(0, 4).map((s) => (
+            <span key={s.userId} className={`gg-chip${s.userId === me ? " me" : ""}`}>
+              <Avatar name={s.name} userId={s.userId} src={s.avatarUrl} size={20} />
+              <b>{number(s.best)} {unit}</b>
+            </span>
           ))}
-        </Card>
-        <Row between>
+          {shares.length > 4 && <span className="gg-more">+{shares.length - 4}</span>}
+        </div>
+        <Row between align="center" className="gg-ctrl">
           <Counter label={w.amount} value={amount} min={GOAL.step} max={most} onChange={stepTo} />
           <Button onPress={add}>{w.add}</Button>
         </Row>
-        <Fill scroll>
-          {shares.length
-            ? <Leaderboard entries={shares} me={me} max={2} expandedMax={20} format={(n) => `${number(n)} ${unit}`} />
-            : <Meta>{w.first}</Meta>}
-        </Fill>
         {failed && <Meta truncate>{w.failed}</Meta>}
         <Only in="expanded">
+          <Leaderboard entries={shares} me={me} max={2} expandedMax={20} format={(n) => `${number(n)} ${unit}`} />
           {mine > 0 && <Button variant="secondary" onPress={takeBack}>{w.take}</Button>}
         </Only>
       </Stack>

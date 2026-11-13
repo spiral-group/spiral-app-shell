@@ -1,0 +1,9 @@
+{
+  "game": 1,
+  "at": 2,
+  "by": {
+    "@alice:example.org": { "a": { "g": 1, "p": { "0": 1, "1": 1 } } },
+    "@vasylyna:example.org": { "a": { "g": 1, "p": { "0": 1, "1": 2, "2": 0 } } },
+    "@svetlana:example.org": { "a": { "g": 1, "p": { "0": 0, "1": 1, "2": 2 } } }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "seats": { "X": "@alice:example.org", "O": "@vasylyna:example.org" },
+  "game": 0,
+  "moves": [
+    { "g": 0, "i": 4, "by": "@alice:example.org" },
+    { "g": 0, "i": 0, "by": "@vasylyna:example.org" },
+    { "g": 0, "i": 2, "by": "@alice:example.org" },
+    { "g": 0, "i": 6, "by": "@vasylyna:example.org" }
+  ],
+  "at": "@now-60000"
+}

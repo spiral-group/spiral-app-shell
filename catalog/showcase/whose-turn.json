@@ -1,0 +1,10 @@
+{
+  "after": "@vasylyna:example.org",
+  "doneBy": "@vasylyna:example.org",
+  "doneAt": "@now-7200000",
+  "count": {
+    "@alice:example.org": 3,
+    "@vasylyna:example.org": 3,
+    "@svetlana:example.org": 2
+  }
+}

@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Meta, Only } from "@spiral/ui";
+import { animate, burst, EASE } from "@spiral/play";
 
 const BAR = 24;
 const OFF = 25;
@@ -11,6 +12,7 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 const WORDS = {
   uk: {
     giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    title: "Нарди", waiting: "Чекаємо суперника…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, s) => `Ходить ${n} (${s})`, plays: (n, s) => `${n} грає ${s}`, playAs: (s) => `Грати ${s}`, short: { W: "Світлі", B: "Темні" }, rolling: "Кидаємо…",
     W: "світлі", B: "темні", by: { W: "світлими", B: "темними" }, turn: (s) => `Хід: ${s}`, free: "місце вільне", you: "ви", won: (s, n) => `${s} перемагають${n ? " · " + n : ""}`, gammon: "подвійна перемога",
     roll: "Кинути кубики", done: "Готово", undo: "Назад", noMove: "Ходу немає", pick: "Оберіть шашку", to: "Куди ставимо?", finished: "Хід зроблено", newGame: "Нова гра", fresh: "Нова гра",
     mine: (s) => `Ви граєте ${s}`, take: (s) => `Киньте кубики — граєте ${s}`, watch: "Двоє грають, решта дивиться", moved: (n, s, d, m) => `${n} (${s}) ${d}: ${m}`, stuck: "ходу немає", bar: "бар", off: "зняти",
@@ -18,6 +20,7 @@ const WORDS = {
   },
   ru: {
     giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    title: "Нарды", waiting: "Ждём соперника…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, s) => `Ходит ${n} (${s})`, plays: (n, s) => `${n} играет ${s}`, playAs: (s) => `Играть ${s}`, short: { W: "Белые", B: "Чёрные" }, rolling: "Бросаем…",
     W: "белые", B: "чёрные", by: { W: "белыми", B: "чёрными" }, turn: (s) => `Ход: ${s}`, free: "место свободно", you: "вы", won: (s, n) => `${s} побеждают${n ? " · " + n : ""}`, gammon: "двойная победа",
     roll: "Бросить кубики", done: "Готово", undo: "Назад", noMove: "Хода нет", pick: "Выберите шашку", to: "Куда ставим?", finished: "Ход сделан", newGame: "Новая игра", fresh: "Новая игра",
     mine: (s) => `Вы играете ${s}`, take: (s) => `Бросьте кубики — играете ${s}`, watch: "Двое играют, остальные смотрят", moved: (n, s, d, m) => `${n} (${s}) ${d}: ${m}`, stuck: "хода нет", bar: "бар", off: "снять",
@@ -25,6 +28,7 @@ const WORDS = {
   },
   en: {
     giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    title: "Backgammon", waiting: "Waiting for an opponent…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, s) => `${n} to move (${s})`, plays: (n, s) => `${n} plays ${s}`, playAs: (s) => `Play ${s}`, short: { W: "Light", B: "Dark" }, rolling: "Rolling…",
     W: "Light", B: "Dark", by: { W: "Light", B: "Dark" }, turn: (s) => `${s} to move`, free: "seat open", you: "you", won: (s, n) => `${s} wins${n ? " · " + n : ""}`, gammon: "a double win",
     roll: "Roll the dice", done: "Done", undo: "Undo", noMove: "No move", pick: "Pick a checker", to: "Where to?", finished: "Move made", newGame: "New game", fresh: "New game",
     mine: (s) => `You play ${s}`, take: (s) => `Roll to play ${s}`, watch: "Two play, the rest watch", moved: (n, s, d, m) => `${n} (${s}) ${d}: ${m}`, stuck: "no move", bar: "bar", off: "off",
@@ -36,6 +40,7 @@ const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const other = (s) => (s === "W" ? "B" : "W");
+const other_ = other;
 const sign = (s) => (s === "W" ? 1 : -1);
 const opening = () => {
   const p = Array(24).fill(0);
@@ -151,25 +156,65 @@ const roll2 = (first) => {
   return [a, b];
 };
 
+// The look: a travelling case — a rosewood frame and bar, green baize,
+// long points in ivory and red, turned checkers in ivory and jet with a
+// groove, and real dice with pips. A checker slides from its point to the
+// next; the dice tumble when they are thrown.
+// A checker never takes a tap: the point under the finger does. A checker
+// still sliding from the last step lies over the next point for a moment,
+// and its own point used to take the tap meant for the one beneath.
 const CSS = `
-.bk-board { flex: 1; min-height: 0; display: flex; gap: 1px; padding: 4px; border-radius: 10px; background: #e8d5ae; box-shadow: inset 0 0 0 3px #7a4a24; }
-.bk-half { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 0 1px; }
-.bk-pt { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; overflow: hidden; }
-.bk-pt::before { content: ""; position: absolute; inset: 0; background: var(--tone); clip-path: polygon(50% 92%, 0 0, 100% 0); }
+.bk-board { flex: 1; min-height: 0; display: flex; gap: 0; padding: 5px; border-radius: 10px; background: radial-gradient(120% 90% at 50% 50%, #166534, #0b3d20); box-shadow: inset 0 0 0 5px #6b3a1f, inset 0 0 0 6px #3b1f0f, inset 0 0 14px 6px rgb(0 0 0 / 0.45), 0 8px 18px rgb(0 0 0 / 0.45); }
+.bk-half { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 0 1px; padding: 2px 1px; }
+.bk-pt { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; overflow: visible; cursor: default; }
+.bk-pt::before { content: ""; position: absolute; inset: 0 6%; background: linear-gradient(180deg, var(--tone), var(--tone-2)); clip-path: polygon(50% 88%, 0 0, 100% 0); }
 .bk-up { flex-direction: column-reverse; justify-content: flex-start; }
-.bk-up::before { clip-path: polygon(50% 8%, 0 100%, 100% 100%); }
+.bk-up::before { clip-path: polygon(50% 12%, 0 100%, 100% 100%); background: linear-gradient(0deg, var(--tone), var(--tone-2)); }
 .bk-down { flex-direction: column; justify-content: flex-start; }
-.bk-ch { position: relative; flex: none; width: 92%; aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; line-height: 1; margin-bottom: -2px; }
-.bk-W { background: radial-gradient(circle at 35% 30%, #ffffff, #e7e5e4 70%); box-shadow: inset 0 0 0 1px #a8a29e; color: #1c1917; }
-.bk-B { background: radial-gradient(circle at 35% 30%, #4b7f88, #134e4a 70%); box-shadow: inset 0 0 0 1px #042f2e; color: #f0fdfa; }
-.bk-mid { flex: none; width: 16px; background: #7a4a24; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-.bk-tray { flex: none; width: 20px; margin-left: 2px; background: #5b3417; border-radius: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fef3c7; font-size: 11px; font-weight: 800; }
-.bk-can { box-shadow: inset 0 0 0 2px #2563eb; border-radius: 3px; }
-.bk-sel { box-shadow: inset 0 0 0 2px #dc2626; border-radius: 3px; }
-.bk-to { box-shadow: inset 0 0 0 2px #16a34a; background: rgb(22 163 74 / 0.22); border-radius: 3px; }
-.bk-dice { display: flex; gap: 3px; flex: none; }
-.bk-die { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #fffdf5; color: #7f1d1d; font-size: 15px; font-weight: 800; box-shadow: 0 2px 0 #a8a29e; }
+.bk-ch { position: relative; z-index: 1; flex: none; pointer-events: none; width: 90%; aspect-ratio: 1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 900; line-height: 1; margin-bottom: -1px; }
+.bk-W { background: repeating-radial-gradient(circle, transparent 0 30%, rgb(120 90 40 / 0.2) 30% 36%, transparent 36% 100%), radial-gradient(circle at 36% 30%, #fffdf6, #e7dcc2 72%); box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.55), inset 0 0 0 1px #b8a57d; color: #3b1f0f; }
+.bk-B { background: repeating-radial-gradient(circle, transparent 0 30%, rgb(255 255 255 / 0.12) 30% 36%, transparent 36% 100%), radial-gradient(circle at 36% 30%, #4b5563, #111827 72%); box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.55), inset 0 0 0 1px #000000; color: #fde68a; }
+.bk-mid { flex: none; width: 16px; margin: -5px 2px; background: linear-gradient(90deg, #4a2a14, #7a4a24 50%, #4a2a14); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; box-shadow: 0 0 6px rgb(0 0 0 / 0.4); }
+.bk-mid .bk-ch { width: 14px; }
+.bk-tray { flex: none; width: 22px; margin: -2px -2px -2px 3px; background: linear-gradient(180deg, #3b1f0f, #5b3417 50%, #3b1f0f); border-radius: 4px; box-shadow: inset 0 0 6px rgb(0 0 0 / 0.6); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6px 0; color: #fef3c7; font-size: 11px; font-weight: 800; }
+.bk-tray i { font-style: normal; width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; line-height: 1; }
+.bk-can { cursor: pointer; }
+.bk-can::after { content: ""; position: absolute; inset: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px rgb(253 224 71 / 0.75); pointer-events: none; }
+.bk-sel::after { content: ""; position: absolute; inset: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px #fde047, inset 0 0 12px rgb(253 224 71 / 0.45); pointer-events: none; }
+.bk-to { cursor: pointer; }
+.bk-to::after { content: ""; position: absolute; inset: 0; border-radius: 4px; background: rgb(134 239 172 / 0.2); box-shadow: inset 0 0 0 2px #86efac; pointer-events: none; }
+.bk-tray.bk-to { box-shadow: inset 0 0 0 2px #86efac, inset 0 0 6px rgb(0 0 0 / 0.6); }
+.bk-dice { display: flex; gap: 4px; flex: none; }
+.bk-die { position: relative; z-index: 6; width: 28px; height: 28px; border-radius: 22%; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 4px; place-items: center; background: radial-gradient(circle at 30% 25%, #ffffff, #f5f0e1 60%, #e3dac2); box-shadow: inset 0 -2px 0 rgb(120 100 60 / 0.25), inset 0 1px 0 #ffffff, 0 3px 6px rgb(0 0 0 / 0.45); transition: opacity 0.3s var(--s-ease-out); }
+.bk-die b { width: 5px; height: 5px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #dc2626, #7f1d1d); opacity: 0; }
+.bk-die[data-face="1"] b:nth-child(5) { opacity: 1; }
+.bk-die[data-face="2"] b:nth-child(1) { opacity: 1; }
+.bk-die[data-face="2"] b:nth-child(9) { opacity: 1; }
+.bk-die[data-face="3"] b:nth-child(1) { opacity: 1; }
+.bk-die[data-face="3"] b:nth-child(5) { opacity: 1; }
+.bk-die[data-face="3"] b:nth-child(9) { opacity: 1; }
+.bk-die[data-face="4"] b:nth-child(1) { opacity: 1; }
+.bk-die[data-face="4"] b:nth-child(3) { opacity: 1; }
+.bk-die[data-face="4"] b:nth-child(7) { opacity: 1; }
+.bk-die[data-face="4"] b:nth-child(9) { opacity: 1; }
+.bk-die[data-face="5"] b:nth-child(1) { opacity: 1; }
+.bk-die[data-face="5"] b:nth-child(3) { opacity: 1; }
+.bk-die[data-face="5"] b:nth-child(5) { opacity: 1; }
+.bk-die[data-face="5"] b:nth-child(7) { opacity: 1; }
+.bk-die[data-face="5"] b:nth-child(9) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(1) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(3) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(4) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(6) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(7) { opacity: 1; }
+.bk-die[data-face="6"] b:nth-child(9) { opacity: 1; }
 .bk-spent { opacity: 0.35; }
+.bk-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 40px; }
+.bk-foot .s-button { white-space: nowrap; flex: none; padding: 0 12px; font-size: clamp(13px, 4.2cqmin, 16px); }
+.bk-btn { display: inline-flex; align-items: center; gap: 6px; }
+.bk-btn i { flex: none; width: 1.1em; height: 1.1em; border-radius: 50%; }
+.bk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .bk-die { transition: none; } }
 `;
 
 // Getting up, and calling someone to the free seat, so a game never stays with
@@ -276,10 +321,13 @@ export default function App() {
   const playing = useMemo(() => (roll ? walk(pos, turn, dice, steps) : null), [key, JSON.stringify(roll), JSON.stringify(steps)]);
   const now = playing?.pos ?? pos;
   const left = playing?.left ?? dice;
-  const options = useMemo(() => (roll && myGo && playing ? allowed(now, turn, left) : []), [key, JSON.stringify(roll), JSON.stringify(steps), myGo]);
+  // While the dice are in the air nothing can be moved and nothing is said:
+  // the result counts when it lands, on every phone at once.
+  const [throwing, setThrowing] = useState(false);
+  const options = useMemo(() => (roll && myGo && playing && !throwing ? allowed(now, turn, left) : []), [key, JSON.stringify(roll), JSON.stringify(steps), myGo, throwing]);
   const sources = new Set(options.map((m) => m.step[0]));
   const targets = new Set(options.filter((m) => m.step[0] === held).map((m) => m.step[1]));
-  const finished = Boolean(roll) && myGo && options.length === 0;
+  const finished = Boolean(roll) && myGo && !throwing && options.length === 0;
 
   useChanged(turns, (n, before) => {
     setSteps([]);
@@ -287,15 +335,93 @@ export default function App() {
     if (n > before && mine && seats.who[turn] === me) { sound("pop"); haptic("light"); }
   });
   useChanged(log.length === 0 ? "fresh" : "game", () => { setSteps([]); setHeld(null); });
-  useChanged(roll ? `${turns}` : "", (now2) => { if (now2 && seats.who[turn] !== me) sound("tick", 0.6); });
   useChanged(winner, (now2) => {
+    if (now2) setTimeout(() => burst(document.querySelector(".s-scene"), { from: [0.5, 0.45], count: 30 }), 400);
     if (!now2 || !mine) return;
     sound(now2 === mine ? "win" : "lose");
     haptic(now2 === mine ? "success" : "light");
   });
 
+  // MOTION. A checker you move slides from where it stood; a turn played on
+  // another phone slides its checkers in turn; thrown dice tumble.
+  const from = useRef(null);
+  const topOf = (i) => {
+    const el = document.querySelector(`[data-sq="${i === BAR ? "bar" : i === OFF ? "off" : i}"]`);
+    const all = el?.querySelectorAll(".bk-ch");
+    return all && all.length ? all[all.length - 1] : el;
+  };
+  const glide = (el, rect, delay = 0) => {
+    if (!el || !rect) return;
+    const to = el.getBoundingClientRect();
+    const dx = rect.left + rect.width / 2 - (to.left + to.width / 2), dy = rect.top + rect.height / 2 - (to.top + to.height / 2);
+    if (Math.abs(dx) + Math.abs(dy) < 2) return;
+    el.style.zIndex = "5";
+    animate(el, [{ transform: `translate(${dx}px, ${dy}px) scale(1.12)` }, { transform: "translate(0, 0) scale(1)" }], { duration: 300 + Math.min(220, Math.hypot(dx, dy)), delay, easing: EASE.inOut })
+      .then(() => { el.style.zIndex = ""; });
+  };
+  // A tap is a discrete event, so React commits it and runs this effect in
+  // the same task, before the frame is painted: the checker is not seen on
+  // its new point first.
+  useEffect(() => {
+    const last = steps.at(-1);
+    if (!last || !from.current) return;
+    if (last[1] !== OFF) glide(topOf(last[1]), from.current);
+    from.current = null;
+  }, [steps.length]);
+  useChanged(log.length, (n, before) => {
+    const turn_ = log.at(-1);
+    if (n <= before || !turn_ || turn_.by === me || !Array.isArray(turn_.m)) return;
+    // Each step from where its checker stood (the point as it was drawn a
+    // moment ago is gone, so its spot is measured on the point itself).
+    turn_.m.forEach(([f, t], k) => {
+      if (t === OFF) return;
+      const source = document.querySelector(`[data-sq="${f === BAR ? "bar" : f}"]`);
+      const box = source?.getBoundingClientRect();
+      if (!box) return;
+      const up = source.classList.contains("bk-up");
+      const spot = { left: box.left, width: box.width, top: up ? box.bottom - box.width : box.top, height: box.width };
+      const same = turn_.m.slice(k + 1).filter(([, t2]) => t2 === t).length;
+      const target = document.querySelector(`[data-sq="${t}"]`)?.querySelectorAll(".bk-ch");
+      glide(target?.[Math.max(0, target.length - 1 - same)], spot, k * 260);
+    });
+  });
+  // A THROW: the dice come off the felt from the far side of the board,
+  // turning twice over, land, bounce once and settle side by side — the
+  // faces flicker as they turn and the last one is the result. Seen the same
+  // on every phone that has the post open when the dice change.
+  const THROW = 1300;
+  useChanged(roll ? `${turns}:${roll.d.join()}` : "", (now2) => {
+    if (!now2) return;
+    setThrowing(true);
+    const board = document.querySelector(".bk-board")?.getBoundingClientRect();
+    document.querySelectorAll(".bk-die").forEach((die, i) => {
+      const at = die.getBoundingClientRect();
+      const dx = board ? board.left + board.width * (0.66 + i * 0.08) - at.left : 160;
+      const dy = board ? board.top + board.height * (0.22 + (i % 2) * 0.18) - at.top : -150;
+      const turn_ = (i % 2 ? -1 : 1) * 720;
+      animate(die, [
+        { transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.35)`, easing: "cubic-bezier(0.3, 0.15, 0.6, 1)" },
+        { transform: `translate(${dx * 0.4}px, ${dy * 0.45}px) rotate(${turn_ * 0.55}deg) scale(1.2)`, offset: 0.45, easing: "cubic-bezier(0.55, 0, 1, 0.45)" },
+        { transform: `translate(0, 0) rotate(${turn_ * 0.96}deg) scale(1)`, offset: 0.72, easing: EASE.out },
+        { transform: `translate(0, -45%) rotate(${turn_ * 0.99}deg) scale(1.04)`, offset: 0.86, easing: "cubic-bezier(0.55, 0, 1, 0.45)" },
+        { transform: `translate(0, 0) rotate(${turn_}deg) scale(1)` },
+      ], { duration: THROW + i * 70, easing: "linear", fill: "none" });
+      // The faces turning: a few others, then the one it lands on.
+      const face = die.dataset.face;
+      [0, 160, 320, 480, 640, 800].forEach((t) => setTimeout(() => { die.dataset.face = String(1 + Math.floor(Math.random() * 6)); }, t));
+      setTimeout(() => { die.dataset.face = face; }, 920);
+    });
+    setTimeout(() => setThrowing(false), THROW + 150);
+    if (seats.who[turn] !== me) sound("tick", 0.6);
+  });
+
   const throwDice = () => {
     if (!rolling) return;
+    // Locked from the press, not from the dice arriving: the render in which
+    // the roll arrives would otherwise offer the checkers for one frame
+    // before the throw starts. A roll that never arrives unlocks by itself.
+    setThrowing(true);
+    setTimeout(() => setThrowing((now) => (now && !document.querySelector(".bk-die") ? false : now)), 2500);
     const ops = [stamp];
     if (isObject(state.roll)) ops.push({ del: { path: "roll" } });
     if (!mine) ops.push({ setIfAbsent: { path: ["seats", turn], value: me } });
@@ -308,6 +434,7 @@ export default function App() {
   const touch = (i) => {
     if (!myGo || !roll) return;
     if (held !== null && targets.has(i)) {
+      from.current = topOf(held)?.getBoundingClientRect() ?? null;
       setSteps([...steps, [held, i]]);
       setHeld(null);
       sound("tick");
@@ -352,19 +479,30 @@ export default function App() {
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
 
-  const flip = mine === "B";
+  // Your home at the bottom right — and, before you sit, the home of the
+  // side still open to you, from the moment someone takes the other. A
+  // watcher in a full room keeps Light's view.
+  const flip = mine === "B" || (!mine && Boolean(me) && Boolean(seats.who.W) && !seats.who.B);
+  // The board changes sides once with a short cross-fade: the tray stays on
+  // the right, so it is not a half turn.
+  useChanged(flip ? "dark" : "light", () => {
+    animate(document.querySelector(".bk-board"), [{ opacity: 0.15, transform: "scale(0.97)" }, { opacity: 1, transform: "scale(1)" }], { duration: 380, easing: EASE.out, fill: "none" });
+  });
   const place = (i) => (flip ? 23 - i : i);
-  const label = (i) => (mine === "B" ? 24 - i : i + 1);
+  const label = (i) => (flip ? 24 - i : i + 1);
   const top = [12, 13, 14, 15, 16, 17], topRight = [18, 19, 20, 21, 22, 23], low = [11, 10, 9, 8, 7, 6], lowRight = [5, 4, 3, 2, 1, 0];
 
-  const Point = ({ at, up }) => {
+  // A function, not a component: a component declared here would be a new
+  // type on every render and every point would be thrown away and rebuilt,
+  // with whatever was sliding on it.
+  const point = (at, up) => {
     const i = place(at);
     const n = now.p[i];
     const side = n > 0 ? "W" : "B";
     const count = Math.abs(n);
     const look = held === i ? " bk-sel" : targets.has(i) ? " bk-to" : held === null && sources.has(i) ? " bk-can" : "";
     return (
-      <div role="gridcell" data-sq={i} data-can={held === null && sources.has(i) ? "" : undefined} data-to={targets.has(i) ? "" : undefined} aria-label={w.point(label(i), count, w[side])} onClick={() => touch(i)} className={`bk-pt ${up ? "bk-up" : "bk-down"}${look}`} style={{ "--tone": at % 2 === 0 ? "#9a3412" : "#115e59" }}>
+      <div key={at} role="gridcell" data-sq={i} data-can={held === null && sources.has(i) ? "" : undefined} data-to={targets.has(i) ? "" : undefined} aria-label={w.point(label(i), count, w[side])} onClick={() => touch(i)} className={`bk-pt ${up ? "bk-up" : "bk-down"}${look}`} style={at % 2 === 0 ? { "--tone": "#b91c1c", "--tone-2": "#7f1d1d" } : { "--tone": "#f5e6c8", "--tone-2": "#d9c49b" }}>
         {Array.from({ length: Math.min(count, 5) }, (_, k) => (
           <div key={k} className={`bk-ch bk-${side}`}>{k === 4 && count > 5 ? count : ""}</div>
         ))}
@@ -373,8 +511,29 @@ export default function App() {
   };
   const barSide = flip ? ["W", "B"] : ["B", "W"];
 
-  const title = over ? w.won(w[winner], seats.who[winner] === me ? w.you : seats.name(winner)) : `${w.turn(w[turn])} · ${seats.who[turn] === me ? w.you : seats.name(turn) ?? w.free}`;
-  const hint = over ? (double ? w.gammon : w.mine(w.by[mine ?? winner])) : finished ? (steps.length ? w.finished : w.noMove) : roll && myGo ? (held !== null ? w.to : w.pick) : mine ? w.mine(w.by[mine]) : !seats.full ? w.take(w.by[turn]) : w.watch;
+  // The head: the game's name before anyone sits; «waiting» to the one who
+  // sat (their own turn is still «your move»), who plays which side to the
+  // rest; then whose move it is — a name.
+  const firstOf = (side) => seats.name(side)?.split(" ")[0];
+  const alone = Boolean(seats.who.W) !== Boolean(seats.who.B);
+  const sat = seats.who.W ? "W" : "B";
+  const title = over ? w.won(w[winner], seats.who[winner] === me ? w.you : seats.name(winner))
+    : !seats.who.W && !seats.who.B ? w.title
+    : seats.who[turn] === me ? w.yourMove
+    : alone ? (mine ? w.waiting : w.plays(firstOf(sat), w.by[sat]))
+    : mine ? w.movesN(firstOf(turn))
+    : w.movesAs(firstOf(turn), w[turn]);
+  // An empty seat is an invitation: the side that does not move first is
+  // taken with a button (the one to move is taken by rolling).
+  const openSide = !over && !mine && me && !seats.full ? (["W", "B"].find((side) => !seats.who[side] && side !== turn) ?? (seats.who[turn] ? undefined : null)) : undefined;
+  const sit = (side) => {
+    const other = seats.who[other_(side)];
+    const myName = shortName(me);
+    seats.sit(side, summary({ line: every((w) => w.plays(myName, w.by[side])), ...(other && other !== me ? { mention: [other] } : {}) }));
+    sound("tap");
+    haptic("light");
+  };
+  const hint = over ? (double ? w.gammon : w.mine(w.by[mine ?? winner])) : throwing ? w.rolling : finished ? (steps.length ? w.finished : w.noMove) : roll && myGo ? (held !== null ? w.to : w.pick) : mine ? w.mine(w.by[mine]) : openSide ? "" : !seats.full ? w.take(w.by[turn]) : w.watch;
   // The dice used, by value: a turn may play the second one first, and a
   // double spends from the left.
   const spent = dice.map((d, i) => dice.slice(i).filter((x) => x === d).length > left.filter((x) => x === d).length);
@@ -382,40 +541,49 @@ export default function App() {
   // A travelling set (§ 5.76): sand and walnut, rust and teal points; yours
   // always run to the bottom right, whichever side you play.
   return (
-    <Scene theme="board">
+    <Scene theme="board" bg="radial-gradient(120% 90% at 50% 0%, #4a2a17, #1c0f07 75%)">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" truncate style={{ paddingRight: 34 }}>{title}</Text>
+        <Text variant="title" truncate style={{ paddingRight: 34 }}>{title.charAt(0).toUpperCase() + title.slice(1)}</Text>
         <div className="bk-board">
           <div className="bk-half">
-            {top.map((at) => <Point key={at} at={at} />)}
-            {low.map((at) => <Point key={at} at={at} up />)}
+            {top.map((at) => point(at))}
+            {low.map((at) => point(at, true))}
           </div>
           <div role="gridcell" data-sq="bar" data-can={held === null && sources.has(BAR) ? "" : undefined} aria-label={w.barLabel(now.bar.W, now.bar.B)} onClick={() => touch(BAR)} className={`bk-mid${held === BAR ? " bk-sel" : held === null && sources.has(BAR) ? " bk-can" : ""}`}>
             {barSide.map((s) => now.bar[s] > 0 && <div key={s} className={`bk-ch bk-${s}`}>{now.bar[s]}</div>)}
           </div>
           <div className="bk-half">
-            {topRight.map((at) => <Point key={at} at={at} />)}
-            {lowRight.map((at) => <Point key={at} at={at} up />)}
+            {topRight.map((at) => point(at))}
+            {lowRight.map((at) => point(at, true))}
           </div>
           <div role="gridcell" data-sq="off" data-to={targets.has(OFF) ? "" : undefined} aria-label={w.offLabel(now.off.W, now.off.B)} onClick={() => touch(OFF)} className={`bk-tray${targets.has(OFF) ? " bk-to" : ""}`}>
-            <span>{now.off[flip ? "W" : "B"]}</span>
-            <span aria-hidden="true">⇅</span>
-            <span>{now.off[flip ? "B" : "W"]}</span>
+            <i className={`bk-${flip ? "W" : "B"}-off`} style={{ background: flip ? "#efe5cc" : "#1f2937", color: flip ? "#3b1f0f" : "#fde68a" }}>{now.off[flip ? "W" : "B"]}</i>
+            <i className={`bk-${flip ? "B" : "W"}-off`} style={{ background: flip ? "#1f2937" : "#efe5cc", color: flip ? "#fde68a" : "#3b1f0f" }}>{now.off[flip ? "B" : "W"]}</i>
           </div>
         </div>
-        <Row between gap={6}>
+        <div className="bk-foot">
           {roll ? (
             <div className="bk-dice" role="img" aria-label={w.dice(roll.d[0], roll.d[1])}>
-              {dice.map((d, i) => <span key={i} className={`bk-die${spent[i] ? " bk-spent" : ""}`}>{d}</span>)}
+              {dice.map((d, i) => (
+                <span key={i} className={`bk-die${spent[i] && !throwing ? " bk-spent" : ""}`} data-face={d}>
+                  {Array.from({ length: 9 }, (_, k) => <b key={k} />)}
+                </span>
+              ))}
             </div>
           ) : null}
-          <div style={{ flex: 1, minWidth: 0 }}><Meta truncate>{hint}</Meta></div>
+          <div style={{ flex: 1, minWidth: 0 }}>{hint && <Meta truncate>{hint}</Meta>}</div>
+          {openSide && (
+            <Button variant="secondary" onPress={() => sit(openSide)}>
+              <span className="bk-btn" aria-hidden="true"><i style={{ background: openSide === "W" ? "radial-gradient(circle at 36% 30%, #fffdf6, #e7dcc2 72%)" : "radial-gradient(circle at 36% 30%, #4b5563, #111827 72%)" }} />{w.short[openSide]}</span>
+              <span className="bk-sr">{w.playAs(w.by[openSide])}</span>
+            </Button>
+          )}
           {rolling && <Button onPress={throwDice}>{w.roll}</Button>}
           {myGo && steps.length > 0 && <Button variant="secondary" onPress={undo}>{w.undo}</Button>}
           {finished && <Button onPress={commit}>{w.done}</Button>}
           {over && <Button onPress={again}>{w.newGame}</Button>}
-        </Row>
+        </div>
         <Only in="expanded">
           <Meta>{w.W} · {seats.name("W") ?? "—"} &nbsp; {w.B} · {seats.name("B") ?? "—"}</Meta>
           <Meta>{w.rules}</Meta>
