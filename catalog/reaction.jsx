@@ -9,18 +9,21 @@ const HUMAN = 100; // faster than this is a guess, not a reaction
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Хто швидший", none: "рекорду ще немає", unit: "мс",
     start: "Торкніться, щоб почати", how: `${ROUND} спроб · тисніть, щойно стане зелено`,
     wait: "Чекайте…", go: "Тисніть!", early: "Зарано!", retry: "Торкніться — ще раз",
     next: "Торкніться — далі", average: "Середнє", best: (b) => `ваш рекорд ${b}`, again: "Торкніться — ще раунд", record: "Новий рекорд!",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Кто быстрее", none: "рекорда ещё нет", unit: "мс",
     start: "Коснитесь, чтобы начать", how: `${ROUND} попыток · жмите, как только станет зелёным`,
     wait: "Ждите…", go: "Жмите!", early: "Рано!", retry: "Коснитесь — ещё раз",
     next: "Коснитесь — дальше", average: "Среднее", best: (b) => `ваш рекорд ${b}`, again: "Коснитесь — ещё раунд", record: "Новый рекорд!",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Who's faster", none: "no record yet", unit: "ms",
     start: "Tap to start", how: `${ROUND} tries · tap the moment it turns green`,
     wait: "Wait…", go: "Tap!", early: "Too soon!", retry: "Tap to try again",
@@ -56,6 +59,10 @@ const arrive = (el) => {
   if (el) animate(el, [{ transform: "translateY(22px) scale(0.88)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 20 }, fill: "none" });
 };
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const ms = (n) => `${n} ${w.unit}`;
@@ -68,6 +75,16 @@ export default function App() {
   const lamp = useRef(null);
   const game = useRef({ mode: "ready", times: [], goAt: 0, start: 0, overAt: 0 });
   const [view, setView] = useState({ mode: "ready", times: [], last: 0, record: false });
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new round starts with a clean card.
+  useEffect(() => { if (failed && view.mode !== "over") setFailed(false); }, [view.mode]);
 
   const show = (mode, last = 0, record = false) => {
     game.current.mode = mode;
@@ -128,7 +145,7 @@ export default function App() {
       const mine = board.mine?.best;
       g.overAt = now;
       show("over", average, mine === undefined || average < mine);
-      board.submit(average);
+      wrote(board.submit(average));
       sound("win");
       haptic("success");
       return;
@@ -188,8 +205,8 @@ export default function App() {
                 <div style={{ fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 700, color: "#5a5480" }}>{w.average}</div>
                 <div style={{ ...display, fontSize: "clamp(28px, 13cqmin, 56px)", fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>{ms(last)}</div>
                 <div style={{ fontSize: "clamp(11px, 3.8cqmin, 14px)", color: "#5a5480", fontVariantNumeric: "tabular-nums" }}>{times.join(" · ")}</div>
-                {(record || mine) && (
-                  <div style={{ marginTop: 4, fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 800, color: record ? "#c2410c" : "#5a5480" }}>{record ? w.record : w.best(ms(mine))}</div>
+                {(failed || record || mine) && (
+                  <div style={{ marginTop: 4, fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 800, color: record && !failed ? "#c2410c" : "#5a5480" }}>{failed ? unsaved(w) : record ? w.record : w.best(ms(mine))}</div>
                 )}
               </div>
             ) : (

@@ -10,20 +10,23 @@ const SEND_MS = 500; // taps go to the room twice a second, summed
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Перетягування каната", T: { L: "Сині", R: "Червоні" }, by: { L: "синіх", R: "червоних" },
-    joined: (n, t) => `${n} тягне за ${t}`, waiting: "Чекаємо на суперника", need: (t) => `Потрібен хтось за ${t}`,
+    joined: (t) => `за ${t}`, waiting: "Чекаємо на суперника", need: (t) => `Потрібен хтось за ${t}`,
     pull: "Тягніть!", lead: (t) => `${t} ведуть`, even: "Нарівно", won: (t) => `${t} перемагають!`, banner: (t) => `${t} перемогли!`,
     hint: "Торкайтеся якомога частіше", join: "Торкніться — і ви в команді", pick: { L: "За синіх", R: "За червоних" }, move: { L: "Перейти до синіх", R: "Перейти до червоних" }, side: "Оберіть команду", again: "Ще раз", fresh: "Новий раунд",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Перетягивание каната", T: { L: "Синие", R: "Красные" }, by: { L: "синих", R: "красных" },
-    joined: (n, t) => `${n} тянет за ${t}`, waiting: "Ждём соперника", need: (t) => `Нужен кто-то за ${t}`,
+    joined: (t) => `за ${t}`, waiting: "Ждём соперника", need: (t) => `Нужен кто-то за ${t}`,
     pull: "Тяните!", lead: (t) => `${t} ведут`, even: "Поровну", won: (t) => `${t} побеждают!`, banner: (t) => `${t} победили!`,
     hint: "Касайтесь как можно чаще", join: "Коснитесь — и вы в команде", pick: { L: "За синих", R: "За красных" }, move: { L: "Перейти к синим", R: "Перейти к красным" }, side: "Выберите команду", again: "Ещё раз", fresh: "Новый раунд",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Tug of war", T: { L: "Blue", R: "Red" }, by: { L: "Blue", R: "Red" },
-    joined: (n, t) => `${n} pulls for ${t}`, waiting: "Waiting for an opponent", need: (t) => `Someone has to pull for ${t}`,
+    joined: (t) => `pulling for ${t}`, waiting: "Waiting for an opponent", need: (t) => `Someone has to pull for ${t}`,
     pull: "Pull!", lead: (t) => `${t} leads`, even: "Dead even", won: (t) => `${t} wins!`, banner: (t) => `${t} wins!`,
     hint: "Tap as fast as you can", join: "Tap to join a team", pick: { L: "Join Blue", R: "Join Red" }, move: { L: "Move to Blue", R: "Move to Red" }, side: "Pick a team", again: "Again", fresh: "New round",
   },
@@ -131,7 +134,16 @@ const Puller = ({ t, face, size, cheer = false, sit = false }) => {
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const sound = useSound();
   const haptic = useHaptic();
@@ -167,7 +179,6 @@ export default function App() {
   const roster = { L: [], R: [] };
   for (const id of joined) roster[teamOf(id)].push(id);
   const nameOf = (id) => members?.find((m) => m.userId === id)?.displayName ?? id.replace(/^@/, "").split(":")[0];
-  const myName = nameOf(me);
   const ready = roster.L.length > 0 && roster.R.length > 0;
 
   // My taps since the last send: shown at once, sent once a second.
@@ -206,7 +217,9 @@ export default function App() {
     claimed.current = round;
     if (unsent.current > 0) { clearTimeout(timer.current); send(); }
     const t = lead > 0 ? "L" : "R";
-    apply({ setIfAbsent: { path: ["winners", String(round)], value: t } }, summary({ line: every((w) => w.won(w.T[t])) }));
+    // Whoever sees it first says it: a refusal here is the room's, not this
+    // person's move, and another phone will claim it.
+    put({ setIfAbsent: { path: ["winners", String(round)], value: t } }, summary({ line: every((w) => w.won(w.T[t])) }))?.catch?.(() => {});
   });
   // Heard by everyone pulling when it lands — not when a finished game opens.
   useChanged(winner, (t) => {
@@ -407,16 +420,19 @@ export default function App() {
     apply({ batch: { ops: [
       { listAppend: { path: "joined", item: me } },
       { set: { path: Spiral.mine("team"), value: t } },
-    ] } }, summary({ line: every((w) => w.joined(myName, w.by[t])), ...(other ? { challenge: other } : {}) }));
+    ] } }, summary({ line: every((w) => w.joined(w.by[t])), ...(other ? { challenge: other } : {}) }));
     sound("pop");
     haptic("medium");
   };
   // A player may change sides whenever no round is being pulled: between
   // rounds (after a win, before «Again»), and while a round cannot start
   // because a side is empty. Only ever their own choice, in their own corner.
-  const switchTo = (t) => {
+  const switchTo = (t, quiet = false) => {
     if (!mine || t === mine || (ready && !winner)) return;
-    apply({ set: { path: Spiral.mine("team"), value: t } }, summary({ line: every((w) => w.joined(myName, w.by[t])) }));
+    const write = put({ set: { path: Spiral.mine("team"), value: t } }, summary({ line: every((w) => w.joined(w.by[t])) }));
+    // The move made for a stuck player is the post's: its refusal stays quiet.
+    if (quiet) write?.catch?.(() => {});
+    else wrote(write);
     sound("pop");
     haptic("light");
   };
@@ -430,7 +446,7 @@ export default function App() {
   const lastIn = mine ? roster[mine].reduce((a, id) => (joined.indexOf(id) > joined.indexOf(a) ? id : a), roster[mine][0]) : null;
   useEffect(() => {
     if (!stuck || lastIn !== me) return undefined;
-    const t = setTimeout(() => switchTo(otherOf(mine)), 6000);
+    const t = setTimeout(() => switchTo(otherOf(mine), true), 6000);
     return () => clearTimeout(t);
   }, [stuck, lastIn, mine]);
   const fewer = () => (roster.L.length === roster.R.length ? (joined.length % 2 === 0 ? "L" : "R") : roster.L.length < roster.R.length ? "L" : "R");
@@ -636,7 +652,7 @@ export default function App() {
             </div>
           </div>
         </Fill>
-        <Meta align="center" style={{ minHeight: "1.4em" }}>{hint}</Meta>
+        <Meta align="center" style={{ minHeight: "1.4em" }}>{failed ? w.failed : hint}</Meta>
         {winner ? (
           // Between rounds: switch sides if you like, then go again.
           <Row between style={{ minHeight: 40 }}>

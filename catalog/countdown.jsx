@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Spiral, useSharedState, useOwnState, useRoomMembers, useNow, useChanged, useHaptic, useSound, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Stack, Meta, Avatar } from "@spiral/ui";
 import { burst } from "@spiral/play";
@@ -31,9 +31,9 @@ const slavic = (n, one, few, many) => {
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { days: (n) => slavic(n, "день", "дні", "днів"), hours: "год", minutes: "хв", syncing: "Звіряємо годинник…", arrived: (name) => `${name} — сьогодні!`, join: "Чекаю з вами 🥂", joined: "Я з вами ✓", waiting: (names) => `Чекають: ${names}`, nobody: "Ніхто ще не приєднався — будь першим", line: (name, n) => `Чекають на ${name} разом: ${n}`, passed: (name) => `${name} — уже минуло` },
-  ru: { days: (n) => slavic(n, "день", "дня", "дней"), hours: "час", minutes: "мин", syncing: "Сверяем часы…", arrived: (name) => `${name} — сегодня!`, join: "Жду с вами 🥂", joined: "Я с вами ✓", waiting: (names) => `Ждут: ${names}`, nobody: "Никто ещё не присоединился — будь первым", line: (name, n) => `Ждут ${name} вместе: ${n}`, passed: (name) => `${name} — уже прошло` },
-  en: { days: (n) => (n === 1 ? "day" : "days"), hours: "hrs", minutes: "min", syncing: "Checking the clock…", arrived: (name) => `${name} — today!`, join: "Waiting with you 🥂", joined: "I'm in ✓", waiting: (names) => `Waiting: ${names}`, nobody: "Nobody yet — be the first", line: (name, n) => `Waiting for ${name} together: ${n}`, passed: (name) => `${name} — already passed` },
+  uk: { days: (n) => slavic(n, "день", "дні", "днів"), hours: "год", minutes: "хв", syncing: "Звіряємо годинник…", arrived: (name) => `${name} — сьогодні!`, join: "Чекаю з вами 🥂", joined: "Я з вами ✓", waiting: (names) => `Чекають: ${names}`, nobody: "Ніхто ще не приєднався — будь першим", line: (name, n) => `Чекають на ${name} разом: ${n}`, passed: (name) => `${name} — уже минуло`, failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { days: (n) => slavic(n, "день", "дня", "дней"), hours: "час", minutes: "мин", syncing: "Сверяем часы…", arrived: (name) => `${name} — сегодня!`, join: "Жду с вами 🥂", joined: "Я с вами ✓", waiting: (names) => `Ждут: ${names}`, nobody: "Никто ещё не присоединился — будь первым", line: (name, n) => `Ждут ${name} вместе: ${n}`, passed: (name) => `${name} — уже прошло`, failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { days: (n) => (n === 1 ? "day" : "days"), hours: "hrs", minutes: "min", syncing: "Checking the clock…", arrived: (name) => `${name} — today!`, join: "Waiting with you 🥂", joined: "I'm in ✓", waiting: (names) => `Waiting: ${names}`, nobody: "Nobody yet — be the first", line: (name, n) => `Waiting for ${name} together: ${n}`, passed: (name) => `${name} — already passed`, failed: "Couldn't save that — try again" },
 };
 
 // The viewer's language — or, from a runtime older than the host saying it,
@@ -122,6 +122,14 @@ export default function App() {
   const waiting = Object.entries(state.by ?? {}).filter(([, own]) => own?.in).map(([id]) => id).sort();
   const nameOf = (id) => members?.find((m) => m.userId === id)?.displayName ?? id.split(":")[0].replace("@", "");
   const joined = !!mine?.in;
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
 
   const toggle = () => {
     if (!at) return;
@@ -132,7 +140,7 @@ export default function App() {
     // One action. `countdownTo` rides with the line: the card counts down
     // by itself while the post is not running — a chat scrolled past, media
     // hidden, an app the pool took back (§ 5.79).
-    setMine("in", next, summary({ line: every((w, l) => w.line(said(EVENT.name, l), Math.max(0, n))), countdownTo: at }));
+    wrote(setMine("in", next, summary({ line: every((w, l) => w.line(said(EVENT.name, l), Math.max(0, n))), countdownTo: at })));
   };
 
   // The day itself arriving while the post is open: the sky goes off.
@@ -198,7 +206,7 @@ export default function App() {
             </span>
           )}
           <Meta truncate>
-            {waiting.length
+            {failed ? w.failed : waiting.length
               ? w.waiting(waiting.slice(0, 2).map((id) => nameOf(id).split(" ")[0]).join(", ") + (waiting.length > 2 ? ` +${waiting.length - 2}` : ""))
               : w.nobody}
           </Meta>

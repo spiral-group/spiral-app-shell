@@ -9,7 +9,7 @@ wrong, so the layout is asserted directly and only then read back.
 
 import { describe, expect, it } from "vitest";
 
-import { MAGIC, pack, unpack, type ArtifactManifest } from "./container";
+import { ArtifactRefusal, MAGIC, MAX_ARTIFACT_BYTES, pack, readManifestText, unpack, type ArtifactManifest } from "./container";
 
 const manifest: ArtifactManifest = {
   app_id: "counter",
@@ -115,5 +115,102 @@ describe("reading back", () => {
       `${MAGIC}\nmanifest.json\n${JSON.stringify(manifest).length}\n${JSON.stringify(manifest)}other.jsx\n1\nx`,
     );
     expect(() => unpack(wrong)).toThrow(/manifest names app\.jsx/);
+  });
+});
+
+const refusal = (run: () => unknown): string | undefined => {
+  try {
+    run();
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof ArtifactRefusal)) throw error;
+    return error.refused;
+  }
+};
+
+describe("the manifest's JSON, beyond the vectors", () => {
+  // The SDK's reader (spiral-json) is the rule; the vectors pin most of it,
+  // and these pin the rest of the grammar this reader writes by hand.
+  const withMember = (member: string): string => `{"entry":"app.jsx",${member}}`;
+  const rows: [string, string, "opens" | "refused"][] = [
+    ["a number ending in a dot", withMember(`"n":1.`), "refused"],
+    ["a number with a leading zero", withMember(`"n":01`), "refused"],
+    ["an exponent without digits", withMember(`"n":1e`), "refused"],
+    ["a number with a plus sign", withMember(`"n":+1`), "refused"],
+    ["a fraction without its whole part", withMember(`"n":.5`), "refused"],
+    ["a minus alone", withMember(`"n":-`), "refused"],
+    ["a hexadecimal number", withMember(`"n":0x10`), "refused"],
+    ["the escape \\a", withMember(`"s":"\\a"`), "refused"],
+    ["the escape \\x41", withMember(`"s":"\\x41"`), "refused"],
+    ["the escape \\u+123", withMember(`"s":"\\u+123"`), "refused"],
+    ["the escape \\u12G4", withMember(`"s":"\\u12G4"`), "refused"],
+    ["a no-break space between members", `{"entry":"app.jsx", "n":1}`, "refused"],
+    ["a vertical tab between members", `{"entry":"app.jsx",\u000b"n":1}`, "refused"],
+    ["a form feed between members", `{"entry":"app.jsx",\u000c"n":1}`, "refused"],
+    ["one member spelled with an escape and written as is", withMember(`"\\u0061":1,"a":2`), "refused"],
+    ["__proto__ as an ordinary member", withMember(`"__proto__":{"entry":"x"}`), "opens"],
+    ["__proto__ named twice", withMember(`"__proto__":1,"__proto__":2`), "refused"],
+    ["an entry only under __proto__", `{"__proto__":{"entry":"app.jsx"}}`, "refused"],
+    ["a number that underflows to zero", withMember(`"n":1e-400`), "opens"],
+    ["every number form there is", withMember(`"n":[0,-0,1.5,-2e+3,4E-2,10]`), "opens"],
+  ];
+
+  for (const [name, text, verdict] of rows) {
+    it(`${name}: ${verdict}`, () => {
+      expect(refusal(() => readManifestText(text))).toBe(verdict === "opens" ? undefined : "manifest_unreadable");
+    });
+  }
+
+  it("keeps __proto__ a member, not the object's prototype", () => {
+    const fields = readManifestText(withMember(`"__proto__":{"entry":"x"}`));
+    expect(fields.entry).toBe("app.jsx");
+    expect(Object.getPrototypeOf(fields)).toBe(Object.prototype);
+  });
+});
+
+describe("the packer, beyond the vectors", () => {
+  it("keeps a source's leading byte-order mark, byte for byte", () => {
+    const source = "﻿export default 1;";
+    const packed = pack(manifest, source);
+    const body = packed.subarray(packed.length - 20);
+    expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(text(packed)).toContain("app.jsx\n20\n");
+    const read = unpack(packed);
+    expect(read.source).toBe(source);
+    expect(pack(read.manifest as unknown as ArtifactManifest, read.source)).toEqual(packed);
+  });
+
+  it("refuses fields an untyped caller got wrong, as unreadable rather than a TypeError", () => {
+    const { capabilities: _capabilities, ...noCapabilities } = manifest;
+    const { limits: _limits, ...noLimits } = manifest;
+    for (const [name, odd] of [
+      ["no capabilities", noCapabilities],
+      ["no limits", noLimits],
+      ["max_state_bytes NaN", { ...manifest, limits: { max_state_bytes: Number.NaN } }],
+      ["max_state_bytes negative", { ...manifest, limits: { max_state_bytes: -1 } }],
+      ["max_state_bytes a fraction", { ...manifest, limits: { max_state_bytes: 1.5 } }],
+      ["a capability that is a number", { ...manifest, capabilities: [7] }],
+      ["no app_id", { ...manifest, app_id: undefined }],
+      ["limits null", { ...manifest, limits: null }],
+    ] as const) {
+      expect(refusal(() => pack(odd as unknown as ArtifactManifest, "x")), name).toBe("manifest_unreadable");
+    }
+  });
+
+  it("refuses a source too large from its length, before a surrogate in it", () => {
+    // Two-byte characters: their UTF-16 length alone would say it fits.
+    const empty = pack(manifest, "").length + 6;
+    const fits = "ї".repeat(Math.floor((MAX_ARTIFACT_BYTES - empty) / 2));
+    expect(pack(manifest, fits).length).toBeLessThanOrEqual(MAX_ARTIFACT_BYTES);
+    const over = `${fits}її\ud800`;
+    let caught: unknown;
+    try {
+      pack(manifest, over);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ArtifactRefusal);
+    expect((caught as ArtifactRefusal).refused).toBe("too_large");
+    expect((caught as ArtifactRefusal).byteCount).toBe(empty + new TextEncoder().encode(over).length);
   });
 });

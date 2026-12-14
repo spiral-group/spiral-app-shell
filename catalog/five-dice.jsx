@@ -13,23 +13,26 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
-    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    failed: "Не вдалося записати — спробуйте ще раз",
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (b) => `звільнено місце: ${b}`, sure: "Точно? Партія закінчиться", left: "місце звільнено", call: (n) => `Покликати: ${n}`, called: (b) => `запрошення до гри: ${b}`,
     title: "П'ять кубиків", waiting: "Чекаємо суперника…", playing: (n) => `${n} уже грає`, yours: "Ваш кидок", turn: (n) => `Кидає: ${n}`, free: "місце вільне", you: "ви", roll: "Кинути", rollN: (n) => `Кинути (${n})`, pick: "Запишіть у клітинку", hold: "Торкніться кубика, щоб залишити",
-    start: "Кидайте — і ви в грі", watch: "Двоє грають, решта дивиться", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, draw: (a) => `Нічия · ${a}:${a}`, newGame: "Нова гра", fresh: "Нова гра",
+    start: "Кидайте — і ви в грі", watch: "Двоє грають, решта дивиться", wrote: (c, p) => `${c} · ${p}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, win: (a, b) => `перемога · ${a}:${b}`, draw: (a) => `Нічия · ${a}:${a}`, newGame: "Нова гра", fresh: "Нова гра",
     names: ["Одиниці", "Двійки", "Трійки", "Четвірки", "П'ятірки", "Шістки", "Три однакові", "Чотири однакові", "Три й два", "Мала низка", "Велика низка", "П'ять однакових", "Будь-що"],
     rolling: "котиться…", die: (i, v, kept) => `Кубик ${i}: ${v || "ще не кинуто"}${kept ? ", залишено" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можна ${p}`, bonus: "Бонус", total: "Разом", rule: `Сума верхніх шести клітинок від ${BONUS_AT} дає ще ${BONUS}`,
   },
   ru: {
-    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    failed: "Не удалось записать — попробуйте ещё раз",
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (b) => `освобождено место: ${b}`, sure: "Точно? Партия закончится", left: "место освобождено", call: (n) => `Позвать: ${n}`, called: (b) => `приглашение в игру: ${b}`,
     title: "Пять кубиков", waiting: "Ждём соперника…", playing: (n) => `${n} уже играет`, yours: "Ваш бросок", turn: (n) => `Бросает: ${n}`, free: "место свободно", you: "вы", roll: "Бросить", rollN: (n) => `Бросить (${n})`, pick: "Запишите в клетку", hold: "Коснитесь кубика, чтобы оставить",
-    start: "Бросайте — и вы в игре", watch: "Двое играют, остальные смотрят", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, draw: (a) => `Ничья · ${a}:${a}`, newGame: "Новая игра", fresh: "Новая игра",
+    start: "Бросайте — и вы в игре", watch: "Двое играют, остальные смотрят", wrote: (c, p) => `${c} · ${p}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, win: (a, b) => `победа · ${a}:${b}`, draw: (a) => `Ничья · ${a}:${a}`, newGame: "Новая игра", fresh: "Новая игра",
     names: ["Единицы", "Двойки", "Тройки", "Четвёрки", "Пятёрки", "Шестёрки", "Три одинаковых", "Четыре одинаковых", "Три и два", "Малый ряд", "Большой ряд", "Пять одинаковых", "Что угодно"],
     rolling: "катится…", die: (i, v, kept) => `Кубик ${i}: ${v || "ещё не брошен"}${kept ? ", оставлен" : ""}`, used: (p) => `записано ${p}`, could: (p) => `можно ${p}`, bonus: "Бонус", total: "Всего", rule: `Сумма верхних шести клеток от ${BONUS_AT} даёт ещё ${BONUS}`,
   },
   en: {
-    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    failed: "Couldn't save that — try again",
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (b) => `freed ${b}'s seat`, sure: "Sure? This ends the game", left: "gave up the seat", call: (n) => `Invite ${n}`, called: (b) => `invited ${b} to play`,
     title: "Five dice", waiting: "Waiting for an opponent…", playing: (n) => `${n} is playing`, yours: "Your roll", turn: (n) => `${n} to roll`, free: "seat open", you: "you", roll: "Roll", rollN: (n) => `Roll (${n})`, pick: "Write it in a box", hold: "Tap a die to keep it",
-    start: "Roll to join the game", watch: "Two play, the rest watch", wrote: (n, c, p) => `${n}: ${c} · ${p}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, draw: (a) => `Draw · ${a}:${a}`, newGame: "New game", fresh: "New game",
+    start: "Roll to join the game", watch: "Two play, the rest watch", wrote: (c, p) => `${c} · ${p}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, win: (a, b) => `won · ${a}:${b}`, draw: (a) => `Draw · ${a}:${a}`, newGame: "New game", fresh: "New game",
     names: ["Ones", "Twos", "Threes", "Fours", "Fives", "Sixes", "Three alike", "Four alike", "Three and two", "Short run", "Long run", "Five alike", "Anything"],
     rolling: "rolling…", die: (i, v, kept) => `Die ${i}: ${v || "not rolled"}${kept ? ", kept" : ""}`, used: (p) => `written ${p}`, could: (p) => `could score ${p}`, bonus: "Bonus", total: "Total", rule: `${BONUS_AT} or more in the top six boxes adds ${BONUS}`,
   },
@@ -136,7 +139,7 @@ const Die = ({ value: v, kept, label, onPress, can }) => (
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
 // way ends with the seat, so the first tap only asks.
-function SeatTools({ w, seats, members, free, live, onLeave }) {
+function SeatTools({ w, seats, members, free, live, onLeave, wrote }) {
   const [sure, setSure] = useState(false);
   const [called, setCalled] = useState([]);
   const sound = useSound();
@@ -144,10 +147,10 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
   const me = Spiral.viewer;
   if (!seats.mine) return null;
   const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
-  const myName = shortName(members?.find((m) => m.userId === me));
   const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
   const call = (m) => {
-    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    // Refused, nobody was called: their button comes back.
+    Promise.resolve(wrote(seats.invite(free, m.userId, every((w) => w.called(shortName(m)))))).catch(() => setCalled((ids) => ids.filter((id) => id !== m.userId)));
     setCalled((ids) => [...ids, m.userId]);
     sound("pick");
     haptic("light");
@@ -159,7 +162,7 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
       return;
     }
     onLeave();
-    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    wrote(seats.leave(summary({ line: every((w) => w.left), mention: Object.values(seats.who).filter((id) => id !== me) })));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -193,7 +196,7 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
       haptic("warning");
       return;
     }
-    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -201,9 +204,34 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
   return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
 }
 
+// The head's title, or a refused write said in its place: two lines of the
+// kit's small text over the title, which stays there unseen, so the head
+// keeps its height and nothing below it moves. Here the line takes the
+// score's place too (the head's row holds it, `position: relative`): beside
+// the score, the Russian line needs three lines.
+const Titled = ({ line, style, children }) => (
+  <Text variant="title" truncate style={line ? { ...style, overflow: "visible" } : style}>
+    {line ? (
+      <>
+        <span aria-hidden="true" style={{ display: "block", visibility: "hidden", overflow: "hidden", textOverflow: "ellipsis" }}>{children}</span>
+        <span style={{ position: "absolute", left: 0, right: 34, top: "50%", transform: "translateY(-50%)", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", whiteSpace: "normal", fontSize: "calc(clamp(11px, 4cqmin, 14px) * var(--s-type, 1))", lineHeight: 1.1, fontWeight: 650, letterSpacing: 0 }}>{line}</span>
+      </>
+    ) : children}
+  </Text>
+);
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
   // When the game last moved: what `FreeSeat` counts from.
@@ -339,8 +367,9 @@ export default function App() {
     const after = { ...card[side], [c]: points };
     const last = t + 1 >= BOXES * 2;
     const a = side === "A" ? totalOf(after) : totals.A, b = side === "B" ? totalOf(after) : totals.B;
-    const winnerName = a === b ? "" : first(seats.who[a > b ? "A" : "B"]);
-    const line = every((w) => (last ? (a === b ? w.draw(a) : w.won(winnerName, Math.max(a, b), Math.min(a, b))) : w.wrote(first(me), w.names[c], points)));
+    const winner = a === b ? undefined : a > b ? "A" : "B";
+    const high = Math.max(a, b), low = Math.min(a, b);
+    const line = every((w) => (!last ? w.wrote(w.names[c], points) : !winner ? w.draw(a) : winner === side ? w.win(high, low) : w.won(first(seats.who[winner]), high, low)));
     const told = last ? { result: seats.who[nextSide] !== me ? seats.who[nextSide] : undefined } : seats.ping(nextSide);
     apply({ batch: { ops: [stamp, { listAppend: { path: "moves", item: { c, d: dice, by: me } } }, { del: { path: "roll" } }] } }, summary({ line, ...told }));
     sound(points ? "pick" : "tap");
@@ -367,6 +396,15 @@ export default function App() {
     : mine ? w.waiting
     : seats.who.A || seats.who.B ? w.playing(first(seats.who.A ?? seats.who.B))
     : w.title;
+  // The line stays while the head says what it said when the write was
+  // turned away: a move, a turn or a result coming in takes it off.
+  const failedAt = useRef(null);
+  const refused = failed && (failedAt.current === null || failedAt.current === title);
+  useEffect(() => {
+    if (!failed) failedAt.current = null;
+    else if (failedAt.current === null) failedAt.current = title;
+    else if (failedAt.current !== title) setFailed(false);
+  }, [failed, title]);
 
   // A card table (§ 5.76): ivory dice with oxblood pips, thirteen boxes marked
   // with the same signs in every language; yours are the ones you see.
@@ -374,9 +412,9 @@ export default function App() {
     <Scene theme="board" bg="radial-gradient(120% 90% at 50% 15%, #15803d, #064e3b 60%, #022c22)">
       <style>{CSS}</style>
       <Stack>
-        <Row between>
-          <Text variant="title" truncate>{title}</Text>
-          <span className="s-chip" style={{ marginRight: 34, flex: "none", background: "rgb(0 0 0 / 0.35)", color: "#fde68a", fontVariantNumeric: "tabular-nums" }}>{`${totals.A}:${totals.B}`}</span>
+        <Row between style={{ position: "relative" }}>
+          <Titled line={refused ? w.failed : null}>{title}</Titled>
+          <span className="s-chip" style={{ marginRight: 34, flex: "none", background: "rgb(0 0 0 / 0.35)", color: "#fde68a", fontVariantNumeric: "tabular-nums", visibility: refused ? "hidden" : undefined }}>{`${totals.A}:${totals.B}`}</span>
         </Row>
         <div className="fd-dice" data-roll={rollKey}>
           {faces.map((v, i) => (
@@ -421,7 +459,7 @@ export default function App() {
             <div className="fd-row"><b>{w.total}</b><b>{totals.A}</b><b>{totals.B}</b></div>
           </div>
           <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : side} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
-          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={t > 0 && !over} onLeave={clear} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={t > 0 && !over} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>
     </Scene>

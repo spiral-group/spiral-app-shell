@@ -4,7 +4,8 @@ Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 The pack's ruler for chosen templates, before packing: every language the app
 ships, at the default and the largest text size, from the empty start and
 from the template's showcase state (`catalog/showcase/<id>.json`), exactly as
-`catalog-pack` measures them. A template the pack would refuse fails here first.
+`catalog-pack` measures them, and its «Change» seed against Rust's budget
+(`catalog-seed.mjs`). A template the pack would refuse fails here first.
 
   node --experimental-strip-types scripts/ruler-check.mjs <id> [<id>…]
   node --experimental-strip-types scripts/ruler-check.mjs --rebuild <id>   # after a change under src/
@@ -17,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkSeedBudget } from "./catalog-seed.mjs";
 import { checkSource } from "./check-source.mjs";
 import { openRuler } from "./ruler.mjs";
 import { showcaseFor } from "./showcase.mjs";
@@ -43,6 +45,9 @@ for (const id of ids) {
   }
   const source = readFileSync(join(root, "catalog", item.source), "utf8");
   const refused = checkSource(source);
+  // The pack's seed budget: «Change» sends this source in one encrypted event.
+  const seed = checkSeedBudget({ items: [item] }, () => source);
+  for (const warning of seed.warnings) console.log(`${id}: warning: ${warning}`);
   const found = [];
   if (refused.length === 0) {
     for (const language of LANGUAGES) {
@@ -60,6 +65,7 @@ for (const id of ids) {
       }
     }
   }
+  refused.push(...seed.problems);
   if (refused.length === 0 && found.length === 0) {
     console.log(`${id}: clean`);
     continue;

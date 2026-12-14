@@ -21,6 +21,11 @@ const THINGS = [
 ];
 const LANGUAGES = ["uk", "ru", "en"];
 const CHALK = ["#f8fafc", "#fde047", "#fda4af", "#7dd3fc", "#86efac"];
+// The duster (operator, 2026-11-15): a stroke like any other, in the same
+// list, marked `e: 1` and with no chalk. Played back in order it wipes what
+// was drawn under it, wherever the artist's finger went. A stroke without
+// the mark is chalk, as every older one is.
+const wipes = (s) => s?.e === 1;
 const MAX_GUESS = 30;
 const MAX_GUESSES = 40;
 const KEPT_ROUNDS = 30;
@@ -36,26 +41,26 @@ const WORDS = {
   uk: {
     title: "Малюю — вгадуй", who: "Хто малює?", start: "Я малюю", pick: "Оберіть слово", onlyYou: "Його бачите лише ви", choosing: (n) => `${n} обирає слово`,
     drawing: (n) => `Малює: ${n}`, yourWord: (s) => `Ваше слово: ${s}`, open: "Відкрий, щоб малювати", guess: "Що це?", send: "Вгадати", waitDrawing: "Чекаємо на перші штрихи",
-    last: (n, t) => `${n}: ${t}?`, starts: (n) => `${n} малює — вгадуйте!`, guessed: (a, s) => `${a} вгадує: ${s}!`, shown: (s) => `Слово було: ${s}`, line: (n, t) => `${n}: «${t}»?`,
+    last: (n, t) => `${n}: ${t}?`, starts: "малюнок почато — вгадуйте!", guessed: (a, s) => `${a} вгадує: ${s}!`, shown: (s) => `Слово було: ${s}`, line: (t) => `«${t}»?`,
     won: (s) => `Це ${s}!`, nobody: "Ніхто не вгадав", again: "Малювати далі", yes: "Так!", giveUp: "Показати слово", sure: "Точно показати?", restart: "Почати нове коло", restarted: "Нове коло — хто малює?",
-    undo: "Назад", clear: "Стерти", full: "Дошка заповнена — зітріть щось", many: "Забагато спроб — художник підкаже", failed: "Не вдалося записати — спробуйте ще раз", tried: "Спроби", elsewhere: "Слово на іншому телефоні — відкрийте пост там",
-    paints: ["Біла", "Жовта", "Рожева", "Блакитна", "Зелена"], score: "Рахунок", rule: "Один малює, решта вгадує. Вгадали — очко обом", sheet: "Малюнок",
+    undo: "Назад", clear: "Стерти", full: "Дошка заповнена — «Назад» або «Стерти»", many: "Забагато спроб — художник підкаже", failed: "Не вдалося записати — спробуйте ще раз", tried: "Спроби", elsewhere: "Слово на іншому телефоні — відкрийте пост там",
+    paints: ["Біла", "Жовта", "Рожева", "Блакитна", "Зелена"], duster: "Губка", score: "Рахунок", rule: "Один малює, решта вгадує. Вгадали — очко обом", sheet: "Малюнок",
   },
   ru: {
     title: "Рисую — угадывай", who: "Кто рисует?", start: "Я рисую", pick: "Выберите слово", onlyYou: "Его видите только вы", choosing: (n) => `${n} выбирает слово`,
     drawing: (n) => `Рисует: ${n}`, yourWord: (s) => `Ваше слово: ${s}`, open: "Открой, чтобы рисовать", guess: "Что это?", send: "Угадать", waitDrawing: "Ждём первые штрихи",
-    last: (n, t) => `${n}: ${t}?`, starts: (n) => `${n} рисует — угадывайте!`, guessed: (a, s) => `${a} угадывает: ${s}!`, shown: (s) => `Слово было: ${s}`, line: (n, t) => `${n}: «${t}»?`,
+    last: (n, t) => `${n}: ${t}?`, starts: "рисунок начат — угадывайте!", guessed: (a, s) => `${a} угадывает: ${s}!`, shown: (s) => `Слово было: ${s}`, line: (t) => `«${t}»?`,
     won: (s) => `Это ${s}!`, nobody: "Никто не угадал", again: "Рисовать дальше", yes: "Да!", giveUp: "Показать слово", sure: "Точно показать?", restart: "Начать новый круг", restarted: "Новый круг — кто рисует?",
-    undo: "Назад", clear: "Стереть", full: "Доска заполнена — сотрите что-нибудь", many: "Слишком много попыток — художник подскажет", failed: "Не удалось записать — попробуйте ещё раз", tried: "Попытки", elsewhere: "Слово на другом телефоне — откройте пост там",
-    paints: ["Белая", "Жёлтая", "Розовая", "Голубая", "Зелёная"], score: "Счёт", rule: "Один рисует, остальные угадывают. Угадали — очко обоим", sheet: "Рисунок",
+    undo: "Назад", clear: "Стереть", full: "Доска заполнена — «Назад» или «Стереть»", many: "Слишком много попыток — художник подскажет", failed: "Не удалось записать — попробуйте ещё раз", tried: "Попытки", elsewhere: "Слово на другом телефоне — откройте пост там",
+    paints: ["Белая", "Жёлтая", "Розовая", "Голубая", "Зелёная"], duster: "Губка", score: "Счёт", rule: "Один рисует, остальные угадывают. Угадали — очко обоим", sheet: "Рисунок",
   },
   en: {
     title: "I draw, you guess", who: "Who's drawing?", start: "I'll draw", pick: "Pick your word", onlyYou: "Only you can see it", choosing: (n) => `${n} is picking a word`,
     drawing: (n) => `${n} is drawing`, yourWord: (s) => `Your word: ${s}`, open: "Open to draw", guess: "What is it?", send: "Guess", waitDrawing: "Waiting for the first lines",
-    last: (n, t) => `${n}: ${t}?`, starts: (n) => `${n} is drawing — guess!`, guessed: (a, s) => `${a} guessed it: ${s}!`, shown: (s) => `The word was: ${s}`, line: (n, t) => `${n}: “${t}”?`,
+    last: (n, t) => `${n}: ${t}?`, starts: "started drawing — guess!", guessed: (a, s) => `${a} guessed it: ${s}!`, shown: (s) => `The word was: ${s}`, line: (t) => `“${t}”?`,
     won: (s) => `It's: ${s}!`, nobody: "Nobody guessed it", again: "Draw next", yes: "Yes!", giveUp: "Show the word", sure: "Really show it?", restart: "Start a new round", restarted: "New round — who's drawing?",
-    undo: "Undo", clear: "Clear", full: "The board is full — wipe something", many: "Too many guesses — the artist will help", failed: "Couldn't save that — try again", tried: "Guesses", elsewhere: "The word is on another phone — open the post there",
-    paints: ["White", "Yellow", "Pink", "Blue", "Green"], score: "Score", rule: "One draws, the rest guess. A right guess scores for both", sheet: "The drawing",
+    undo: "Undo", clear: "Clear", full: "The board is full — Undo or Clear", many: "Too many guesses — the artist will help", failed: "Couldn't save that — try again", tried: "Guesses", elsewhere: "The word is on another phone — open the post there",
+    paints: ["White", "Yellow", "Pink", "Blue", "Green"], duster: "Board eraser", score: "Score", rule: "One draws, the rest guess. A right guess scores for both", sheet: "The drawing",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -89,9 +94,34 @@ const dealt = (i) => (el) => {
 };
 const DEAL = [dealt(0), dealt(1), dealt(2)];
 
+// The duster in the chalk tray: a swatch's target and its picked look (the
+// kit's own classes), with a felt board duster on a dot of board.
+const Duster = ({ label, picked, onPick }) => (
+  <div
+    role="button"
+    tabIndex={0}
+    aria-label={label}
+    aria-pressed={picked}
+    className={`s-swatch${picked ? " s-swatch--picked" : ""}`}
+    style={{ "--s-swatch": "#2a5246" }}
+    onClick={onPick}
+    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(); } }}
+  >
+    <span className="s-swatch__dot" style={{ display: "grid", placeItems: "center" }}>
+      <svg viewBox="0 0 24 24" width="80%" height="80%" aria-hidden="true">
+        <g transform="rotate(-20 12 12)" strokeLinejoin="round">
+          <rect x="3" y="7" width="18" height="6.5" rx="2.2" fill="#c08550" stroke="#5a3415" strokeWidth="1.2" />
+          <rect x="3" y="13.5" width="18" height="4" rx="1" fill="#e9e6df" stroke="#5a3415" strokeWidth="1.2" />
+          <path d="M5 15.5h14" stroke="#b9b4aa" strokeWidth="0.9" strokeDasharray="1 1.6" />
+        </g>
+      </svg>
+    </span>
+  </div>
+);
+
 // The chalkboard. A stroke is kept in the board's own 0…1000 and the board is
 // square wherever it is shown, so a circle stays a circle.
-function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label, host }) {
+function Chalkboard({ strokes, pen, colour, wiping, onStroke, onTouch, hint, label, host }) {
   const canvas = useRef(null);
   const live = useRef(null);
   // Chalk: the line itself, slightly see-through, then a fine broken line
@@ -106,6 +136,21 @@ function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label, host
     ctx.moveTo((p[0] / 1000) * w, (p[1] / 1000) * h);
     if (p.length === 2) ctx.lineTo((p[0] / 1000) * w + 0.1, (p[1] / 1000) * h);
     for (let i = 2; i < p.length; i += 2) ctx.lineTo((p[i] / 1000) * w, (p[i + 1] / 1000) * h);
+    if (wipes(s)) {
+      // The board is not on this canvas (it is the slate behind it), so
+      // taking the chalk away shows the board — then a breath of the dust a
+      // duster leaves, like the ghosts of the lessons before. It is broad.
+      ctx.lineWidth = Math.max(16, w / 13);
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.strokeStyle = "#000";
+      ctx.stroke();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 0.05;
+      ctx.strokeStyle = "#f8fafc";
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      return;
+    }
     ctx.globalAlpha = 0.93;
     ctx.strokeStyle = CHALK[(s.c ?? 0) % CHALK.length];
     ctx.lineWidth = width;
@@ -143,7 +188,7 @@ function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label, host
   const down = (e) => {
     if (!pen) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    live.current = { c: colour, p: point(e) };
+    live.current = wiping ? { e: 1, p: point(e) } : { c: colour, p: point(e) };
     redraw();
   };
   const move = (e) => {
@@ -159,7 +204,10 @@ function Chalkboard({ strokes, pen, colour, onStroke, onTouch, hint, label, host
     const s = live.current;
     if (!s) return;
     live.current = null;
-    onStroke(s);
+    // A stroke the board refused leaves nothing behind, not even dust. A
+    // kept one stays drawn until the room's copy redraws it, so it never
+    // blinks out on the way.
+    if (onStroke(s) === false) redraw();
   };
   return (
     <Square>
@@ -209,10 +257,12 @@ export default function App() {
   const [options, setOptions] = useState(threeWords);
   const [draft, setDraft] = useState("");
   const [colour, setColour] = useState(0);
+  const [wiping, setWiping] = useState(false);
   const [note, setNote] = useState("");
   const [sure, setSure] = useState(false);
 
-  useChanged(round, () => { setDraft(""); setNote(""); setSure(false); setOptions(threeWords()); });
+  // A new round only: one taken back by a refused write keeps what was said.
+  useChanged(round, (now, before) => { if (now < before) return; setDraft(""); setNote(""); setSure(false); setWiping(false); setOptions(threeWords()); });
   useChanged(guesses.length, (n, before) => { if (n > before && iDraw) { sound("tap", 0.6); haptic("light"); } });
   // A press meant for «Guess» that arrives just after the right answer lands
   // on the button in its place: that one waits a moment, or the next round
@@ -253,8 +303,9 @@ export default function App() {
       const ops = [{ setIfAbsent: { path: "done", value: by ? { by } : {} } }];
       if (by) ops.push({ setIfAbsent: { path: ["wins", String(round)], value: [by, me] } });
       await apply({ batch: { ops } }, summary({ line: every(shown), turn: by }));
-    } catch {
+    } catch (e) {
       judging.current = "";
+      if (e?.code !== "full") setNote(w.failed);
     }
   };
   useEffect(() => {
@@ -268,35 +319,45 @@ export default function App() {
     sound("pop");
     haptic("medium");
     setOptions(threeWords());
-    apply({ batch: { ops: [{ setIfAbsent: { path: "artist", value: me } }, { set: { path: "at", value: now ?? 0 } }] } });
+    setNote("");
+    apply({ batch: { ops: [{ setIfAbsent: { path: "artist", value: me } }, { set: { path: "at", value: now ?? 0 } }] } })?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
   const choose = async (i) => {
     if (!members) return;
     sound("pick");
     haptic("medium");
     try {
-      await seal.seal(i, summary({ line: every((w2) => w2.starts(first(me))) }));
+      await seal.seal(i, summary({ line: every((w2) => w2.starts) }));
       expand().catch(() => {});
-    } catch {
-      setNote(w.failed);
+    } catch (e) {
+      if (e?.code !== "full") setNote(w.failed);
     }
   };
   const addStroke = (s) => {
-    const item = { id: Math.random().toString(36).slice(2, 8), c: s.c, p: s.p };
-    if (ink + JSON.stringify(item).length > MAX_INK) { setNote(w.full); haptic("warning"); return; }
+    // A wipe on a board with no chalk has nothing to take away: not kept.
+    if (wipes(s) && !strokes.some((x) => !wipes(x))) return false;
+    // A wipe counts towards the board's ink like a line does, so a full
+    // board refuses it too: the note points at Undo and Clear instead.
+    const item = { id: Math.random().toString(36).slice(2, 8), ...(wipes(s) ? { e: 1 } : { c: s.c }), p: s.p };
+    if (ink + JSON.stringify(item).length > MAX_INK) { setNote(w.full); haptic("warning"); return false; }
     setNote("");
     haptic("light");
-    Promise.resolve(apply({ listAppend: { path: "strokes", item } })).catch(() => setNote(w.full));
+    // Only a full board is the board's fault; anything else (offline, say)
+    // is a refused write.
+    Promise.resolve(apply({ listAppend: { path: "strokes", item } })).catch((failure) => { if (failure?.code !== "full") setNote(/too ?large|stateTooLarge/i.test(String(failure)) ? w.full : w.failed); });
+    return true;
   };
   const undo = () => {
     const last = strokes[strokes.length - 1];
-    if (last) apply({ listRemove: { path: "strokes", id: last.id } });
     setNote("");
+    if (last) apply({ listRemove: { path: "strokes", id: last.id } })?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
     haptic("light");
   };
   const wipe = () => {
-    apply({ set: { path: "strokes", value: [] } });
+    // A clean board is for drawing: the chalk comes back to the hand.
+    setWiping(false);
     setNote("");
+    apply({ set: { path: "strokes", value: [] } })?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
     haptic("medium");
   };
   const guess = () => {
@@ -308,7 +369,12 @@ export default function App() {
     setNote("");
     sound("tap");
     haptic("light");
-    apply({ listAppend: { path: "guesses", item: { id: Math.random().toString(36).slice(2, 8), t: text, by: me } } }, summary({ line: every((w2) => w2.line(first(me), text)), mention: firstOfMine ? artist : undefined }))?.catch?.(() => setNote(w.failed));
+    apply({ listAppend: { path: "guesses", item: { id: Math.random().toString(36).slice(2, 8), t: text, by: me } } }, summary({ line: every((w2) => w2.line(text)), mention: firstOfMine ? artist : undefined }))?.catch?.((e) => {
+      // Refused, the guess is given back to send again, unless a new one is
+      // already being typed.
+      setDraft((now) => now || text);
+      if (e?.code !== "full") setNote(w.failed);
+    });
   };
   const showWord = () => {
     if (!sure) { setSure(true); haptic("warning"); return; }
@@ -318,8 +384,9 @@ export default function App() {
   const next = (line) => {
     sound("pop");
     haptic("medium");
+    setNote("");
     const old = Object.keys(wins).filter((k) => Number(k) <= round - KEPT_ROUNDS).map((k) => ({ del: { path: ["wins", k] } }));
-    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { del: { path: "artist" } }, { del: { path: "done" } }, { set: { path: "strokes", value: [] } }, { set: { path: "guesses", value: [] } }, ...old] } }, line ? summary({ line }) : undefined);
+    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { del: { path: "artist" } }, { del: { path: "done" } }, { set: { path: "strokes", value: [] } }, { set: { path: "guesses", value: [] } }, ...old] } }, line ? summary({ line }) : undefined)?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
   const restart = () => {
     if (!sure) { setSure(true); haptic("warning"); return; }
@@ -378,7 +445,7 @@ export default function App() {
     <Scene theme="board" bg="linear-gradient(180deg, #3b2a1f 0%, #2a1d15 100%)">
       <Stack>
         <Text variant="title" truncate style={{ paddingRight: 34 }}><span key={title} ref={pop} style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom" }}>{title}</span></Text>
-        <Chalkboard strokes={strokes} pen={pen} colour={colour} onStroke={addStroke} onTouch={touch} label={w.sheet} hint={touch ? w.open : undefined} host={slate} />
+        <Chalkboard strokes={strokes} pen={pen} colour={colour} wiping={wiping} onStroke={addStroke} onTouch={touch} label={w.sheet} hint={touch ? w.open : undefined} host={slate} />
         <div key={line} ref={pop} style={{ minWidth: 0 }}><Meta truncate>{line}</Meta></div>
         {done ? (
           <Button key="again" onPress={() => next()} disabled={settling}>{w.again}</Button>
@@ -395,7 +462,8 @@ export default function App() {
             <>
               {/* The chalk tray under the board. */}
               <div style={{ display: "flex", justifyContent: "space-around", alignItems: "center", padding: "0 6px", borderRadius: 8, background: "linear-gradient(180deg, #8a5a2b, #6e4520)", boxShadow: "inset 0 2px 0 rgb(255 255 255 / 0.15), 0 2px 0 #4f3016" }}>
-                {CHALK.map((c, i) => <Swatch key={c} color={c} label={w.paints[i]} picked={colour === i} onPick={() => setColour(i)} />)}
+                {CHALK.map((c, i) => <Swatch key={c} color={c} label={w.paints[i]} picked={!wiping && colour === i} onPick={() => { setColour(i); setWiping(false); }} />)}
+                <Duster label={w.duster} picked={wiping} onPick={() => setWiping(true)} />
               </div>
               <Row gap={6}>
                 <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" disabled={!strokes.length} onPress={undo}>{w.undo}</Button></div>

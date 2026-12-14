@@ -21,15 +21,15 @@ const LISTS = {
 const WORDS = {
   uk: {
     title: "Слово кімнати", word: "Слово з 5 літер", send: "Спробувати", tries: (n) => `Спроб: ${n} з ${TRIES}`, five: "Потрібно рівно 5 літер", again: "Це слово вже було", place: "на місці", away: "деінде", lantern: (i, l) => `Ліхтар ${i}: ${l || "темний"}`,
-    won: (n) => `Вгадано за ${n}!`, lost: (s) => `Слово було: ${s}`, tomorrow: "Завтра буде нове слово", elsewhere: "Сьогодні ви грали на іншому телефоні", got: (n, k) => `${n}: слово вгадано за ${k}`, gaveOut: (n) => `${n}: спроби скінчилися`, room: "Кімната сьогодні", none: "Сьогодні ще ніхто не вгадав", done: (k) => `вгадано за ${k}`, out: "не вгадано", playing: (k) => `спроб: ${k}`, streak: (n) => `Днів поспіль: ${n}`, elseIn: "Десь у слові", result: (p, a) => `${p} на місці, ${a} деінде`, rule: "Кожна спроба каже, скільки літер на місці та скільки деінде", failed: "Не вдалося записати — спробуйте ще раз", opening: "Шукаємо слово дня…",
+    won: (n) => `Вгадано за ${n}!`, lost: (s) => `Слово було: ${s}`, tomorrow: "Завтра буде нове слово", elsewhere: "Сьогодні ви грали на іншому телефоні", got: (n, k) => `${n}: слово вгадано за ${k}`, solved: (k) => `слово вгадано за ${k}`, gaveOut: "спроби скінчилися", room: "Кімната сьогодні", none: "Сьогодні ще ніхто не вгадав", done: (k) => `вгадано за ${k}`, out: "не вгадано", playing: (k) => `спроб: ${k}`, streak: (n) => `Днів поспіль: ${n}`, elseIn: "Десь у слові", result: (p, a) => `${p} на місці, ${a} деінде`, rule: "Кожна спроба каже, скільки літер на місці та скільки деінде", failed: "Не вдалося записати — спробуйте ще раз", opening: "Шукаємо слово дня…",
   },
   ru: {
     title: "Слово комнаты", word: "Слово из 5 букв", send: "Попробовать", tries: (n) => `Попыток: ${n} из ${TRIES}`, five: "Нужно ровно 5 букв", again: "Это слово уже было", place: "на месте", away: "в другом месте", lantern: (i, l) => `Фонарь ${i}: ${l || "тёмный"}`,
-    won: (n) => `Угадано за ${n}!`, lost: (s) => `Слово было: ${s}`, tomorrow: "Завтра будет новое слово", elsewhere: "Сегодня вы играли на другом телефоне", got: (n, k) => `${n}: слово угадано за ${k}`, gaveOut: (n) => `${n}: попытки закончились`, room: "Комната сегодня", none: "Сегодня ещё никто не угадал", done: (k) => `угадано за ${k}`, out: "не угадано", playing: (k) => `попыток: ${k}`, streak: (n) => `Дней подряд: ${n}`, elseIn: "Где-то в слове", result: (p, a) => `${p} на месте, ${a} в другом месте`, rule: "Каждая попытка говорит, сколько букв на месте и сколько в другом месте", failed: "Не удалось записать — попробуйте ещё раз", opening: "Ищем слово дня…",
+    won: (n) => `Угадано за ${n}!`, lost: (s) => `Слово было: ${s}`, tomorrow: "Завтра будет новое слово", elsewhere: "Сегодня вы играли на другом телефоне", got: (n, k) => `${n}: слово угадано за ${k}`, solved: (k) => `слово угадано за ${k}`, gaveOut: "попытки закончились", room: "Комната сегодня", none: "Сегодня ещё никто не угадал", done: (k) => `угадано за ${k}`, out: "не угадано", playing: (k) => `попыток: ${k}`, streak: (n) => `Дней подряд: ${n}`, elseIn: "Где-то в слове", result: (p, a) => `${p} на месте, ${a} в другом месте`, rule: "Каждая попытка говорит, сколько букв на месте и сколько в другом месте", failed: "Не удалось записать — попробуйте ещё раз", opening: "Ищем слово дня…",
   },
   en: {
     title: "The room's word", word: "A 5-letter word", send: "Try", tries: (n) => `Tries: ${n} of ${TRIES}`, five: "It has to be 5 letters", again: "You tried that one", place: "in place", away: "elsewhere", lantern: (i, l) => `Lantern ${i}: ${l || "dark"}`,
-    won: (n) => `Got it in ${n}!`, lost: (s) => `The word was: ${s}`, tomorrow: "A new word tomorrow", elsewhere: "You played on another phone today", got: (n, k) => `${n} got the word in ${k}`, gaveOut: (n) => `${n} ran out of tries`, room: "The room today", none: "Nobody has got it yet today", done: (k) => `got it in ${k}`, out: "not this time", playing: (k) => `tries: ${k}`, streak: (n) => `Days in a row: ${n}`, elseIn: "Somewhere in the word", result: (p, a) => `${p} in place, ${a} elsewhere`, rule: "Each try says how many letters are in place and how many elsewhere", failed: "Couldn't save that — try again", opening: "Finding today's word…",
+    won: (n) => `Got it in ${n}!`, lost: (s) => `The word was: ${s}`, tomorrow: "A new word tomorrow", elsewhere: "You played on another phone today", got: (n, k) => `${n} got the word in ${k}`, solved: (k) => `got the word in ${k}`, gaveOut: "ran out of tries", room: "The room today", none: "Nobody has got it yet today", done: (k) => `got it in ${k}`, out: "not this time", playing: (k) => `tries: ${k}`, streak: (n) => `Days in a row: ${n}`, elseIn: "Somewhere in the word", result: (p, a) => `${p} in place, ${a} elsewhere`, rule: "Each try says how many letters are in place and how many elsewhere", failed: "Couldn't save that — try again", opening: "Finding today's word…",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -210,7 +210,7 @@ export default function App() {
     const before = today ?? {};
     const run = ok ? (before.was === day - 1 ? (Number(before.run) || 0) + 1 : 1) : 0;
     const page = { d: day, n, end, ok, run: end ? run : Number(before.run) || 0, was: before.was ?? 0 };
-    const said = end ? summary({ line: every((w2) => (ok ? w2.got(first(me), n) : w2.gaveOut(first(me)))) }) : undefined;
+    const said = end ? summary({ line: every((w2) => (ok ? w2.solved(n) : w2.gaveOut)) }) : undefined;
     return apply({ batch: { ops: [{ del: { path: Spiral.mine("sealed", `g${n - 1}`) } }, { set: { path: Spiral.mine("day"), value: page } }] } }, said);
   };
 
@@ -221,8 +221,8 @@ export default function App() {
     try {
       await count(mine.length, mine[mine.length - 1]);
       setNote("");
-    } catch {
-      setNote(w.failed);
+    } catch (e) {
+      if (e?.code !== "full") setNote(w.failed);
     }
     busy.current = false;
   };
@@ -248,8 +248,8 @@ export default function App() {
     try {
       await slots[used].seal({ d: day, w: guess });
       await count(used + 1, guess);
-    } catch {
-      setNote(w.failed);
+    } catch (e) {
+      if (e?.code !== "full") setNote(w.failed);
     }
     busy.current = false;
   };

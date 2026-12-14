@@ -3,19 +3,21 @@ Copyright 2026 the Spiral authors. AGPL-3.0-or-later.
 
 Brief 0066 / ADR-0007. The shell's link to the native host.
 
-Kept behind an interface with one implementation on purpose: Android is
-deferred (ADR-0007 D10), and when it arrives it should slot in here rather
-than force a rewrite of `runtime.ts`. The iOS implementation mirrors the
-retired Element Call bridge — a reply-style `WKScriptMessageHandlerWithReply`
-whose `postMessage` returns a Promise — because that shape is already proven
-on this platform and the team reads its errors.
+One transport, two relays. The shell speaks to the host only through two DOM
+events on its own document; a relay in the host's isolated content world
+carries them to native and back. iOS's relay is `SpiralAppContentWorld`'s
+script, whose handler is a reply-style `WKScriptMessageHandlerWithReply` (the
+shape the retired Element Call bridge proved on that platform). Android's is
+`android/assets/spiral-shell/host/relay.js`, which speaks to a `WebMessageListener` in its own
+execution world (W9 § 8.6). Neither changes anything here: the shell never
+knows which one is listening.
 
-Only the SHELL ever touches this. The sandboxed iframe has no access to
-`window.webkit` (opaque origin, `sandbox="allow-scripts"`), which is the
-whole point of the two-document design.
+Only the SHELL ever touches this. The sandboxed iframe has no access to the
+relay or the native object (opaque origin, `sandbox="allow-scripts"`), which
+is the whole point of the two-document design.
 */
 
-import type { SpiralMethod } from "./protocol";
+import { LIMITS, WRITES, type SpiralMethod } from "./protocol";
 
 /** What the host returns for a request. Raw JSON string, parsed by the caller. */
 export interface HostTransport {
@@ -36,21 +38,40 @@ export interface HostTransport {
  * across. The relay on the other side is injected into the main frame only,
  * so an artifact's frame has no bridge to abuse even by name.
  *
- * Must stay in sync with `SpiralAppContentWorld` on the Swift side.
+ * Must stay in sync with `SpiralAppContentWorld` on the Swift side and with
+ * `android/assets/spiral-shell/host/relay.js`.
  */
 export const HOST_REQUEST_EVENT = "spiral-host-request";
 export const HOST_REPLY_EVENT = "spiral-host-reply";
 
 /**
- * How long a waiter is kept before it is given up on.
+ * How long a read's waiter is kept before it is given up on.
  *
  * Longer than the runtime's own `LIMITS.requestTimeoutMs`, on purpose: the
  * runtime is the one that answers the app, and this only decides when a
  * waiter that will never be answered stops being remembered.
  */
-const FORGET_WAITER_MS = 30_000;
+export const FORGET_READ_WAITER_MS = 30_000;
 
-class IosTransport implements HostTransport {
+/**
+ * How long a write's waiter is kept: the runtime's `LIMITS.writeTimeoutMs`
+ * and 30 s more, about the margin a read's waiter has over the runtime (25 s).
+ *
+ * It must be strictly later than the runtime's timeout, not equal: this
+ * timer starts a moment before the runtime's for the same call, so at an
+ * equal time it fires first and the post hears «host never answered» from
+ * here instead of the runtime's own answer. The margin also keeps it later
+ * when a background web view throttles both timers.
+ */
+export const FORGET_WRITE_WAITER_MS = LIMITS.writeTimeoutMs + 30_000;
+
+interface Waiter {
+  readonly resolve: (value: string) => void;
+  readonly reject: (error: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+class RelayTransport implements HostTransport {
   readonly available = true;
   private nextId = 0;
 
@@ -66,10 +87,7 @@ class IosTransport implements HostTransport {
    * does drop replies ("completion handler is no longer reachable") often
    * enough for that to accumulate rather than stay theoretical.
    */
-  private readonly waiting = new Map<
-    string,
-    { resolve: (value: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
-  >();
+  private readonly waiting = new Map<string, Waiter>();
 
   private listening = false;
 
@@ -103,10 +121,13 @@ class IosTransport implements HostTransport {
     }
 
     const reply = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(id);
-        reject(new Error("host never answered"));
-      }, FORGET_WAITER_MS);
+      const timer = setTimeout(
+        () => {
+          this.waiting.delete(id);
+          reject(new Error("host never answered"));
+        },
+        WRITES.includes(method) ? FORGET_WRITE_WAITER_MS : FORGET_READ_WAITER_MS,
+      );
       this.waiting.set(id, { resolve, reject, timer });
     });
 
@@ -160,4 +181,4 @@ class DetachedTransport implements HostTransport {
  * as the shell's own `unavailable` timeout rather than as a silent hang.
  */
 export const createTransport = (): HostTransport =>
-  canReachRelay() ? new IosTransport() : new DetachedTransport();
+  canReachRelay() ? new RelayTransport() : new DetachedTransport();

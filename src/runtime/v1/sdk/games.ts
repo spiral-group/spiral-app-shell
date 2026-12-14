@@ -126,31 +126,34 @@ export interface SpiralLeaderboard {
   /**
    * Record a finished game. A new best is kept in the viewer's own
    * namespace — nobody else can write it. Taking first place from someone
-   * pings them as `record`, and the card says «emm2 — новий рекорд: 42» in
-   * each reader's language.
+   * pings them as `record`, and the card says «новий рекорд: 42» in each
+   * reader's language, after the sender's name the client puts first.
    */
   readonly submit: (score: number, line?: SpiralLine) => Promise<void>;
 }
 
+// The line never names the player: the room list and the push name the
+// sender themselves («Оля: новий рекорд: 42»), so it reads after any name,
+// in any language, for anyone (2026-12-08).
 const WORDS: Readonly<Record<string, {
-  readonly record: (who: string, score: string) => string;
-  readonly personal: (who: string, score: string) => string;
-  readonly played: (who: string, score: string) => string;
+  readonly record: (score: string) => string;
+  readonly personal: (score: string) => string;
+  readonly played: (score: string) => string;
 }>> = {
   uk: {
-    record: (w, s) => `${w} — новий рекорд: ${s}`,
-    personal: (w, s) => `${w}: ${s} — особистий рекорд`,
-    played: (w, s) => `${w}: ${s}`,
+    record: (s) => `новий рекорд: ${s}`,
+    personal: (s) => `${s} — особистий рекорд`,
+    played: (s) => `результат: ${s}`,
   },
   ru: {
-    record: (w, s) => `${w} — новый рекорд: ${s}`,
-    personal: (w, s) => `${w}: ${s} — личный рекорд`,
-    played: (w, s) => `${w}: ${s}`,
+    record: (s) => `новый рекорд: ${s}`,
+    personal: (s) => `${s} — личный рекорд`,
+    played: (s) => `результат: ${s}`,
   },
   en: {
-    record: (w, s) => `${w} — new record: ${s}`,
-    personal: (w, s) => `${w}: ${s} — personal best`,
-    played: (w, s) => `${w}: ${s}`,
+    record: (s) => `new record: ${s}`,
+    personal: (s) => `${s} — personal best`,
+    played: (s) => `result: ${s}`,
   },
 };
 
@@ -192,11 +195,10 @@ export const useLeaderboard = (
   const submit = (score: number, line?: SpiralLine): Promise<void> => {
     const best = mine === undefined || beats(score, mine.best);
     const dethroned = best && leader !== undefined && leader.userId !== me && beats(score, leader.best) ? leader.userId : undefined;
-    const who = nameOf(members, me);
     const said = line ?? Object.fromEntries(
       Object.entries(WORDS).map(([language, w]) => {
         const shown = format(score, language);
-        return [language, dethroned !== undefined ? w.record(who, shown) : best ? w.personal(who, shown) : w.played(who, shown)];
+        return [language, dethroned !== undefined ? w.record(shown) : best ? w.personal(shown) : w.played(shown)];
       }),
     );
     return Spiral.apply(

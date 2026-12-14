@@ -17,7 +17,7 @@ replied" is an observable state rather than a hopeful comment.
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createSharedState, type SharedState } from "./state";
-import type { SpiralState } from "./operations";
+import { encodeFloats, type SpiralState } from "./operations";
 import type { SpiralMethod, SpiralRequest } from "../../../shell/protocol";
 
 const GRANTED: readonly SpiralMethod[] = ["state.shared.read", "state.shared.write"];
@@ -94,6 +94,11 @@ class FakeHost {
 
   push(state: SpiralState, seq: number): void {
     this.port.postMessage({ kind: "state.changed", state, seq });
+  }
+
+  /** A push from a re-read catching up on history (README § Pushes). */
+  pushCatchUp(state: SpiralState, seq: number): void {
+    this.port.postMessage({ kind: "state.changed", state, seq, catchUp: true });
   }
 }
 
@@ -191,6 +196,66 @@ describe("reading", () => {
   });
 });
 
+describe("the state the handshake carried", () => {
+  // The shell asks the host as the frame loads and hands the answer over in
+  // `spiral-init` (`sharedState`), so the post's FIRST render has its state.
+  // Without it a post opened again showed its opening screen, then jumped.
+  it("is the state from the first snapshot, vouched for, before any read", async () => {
+    channel = new MessageChannel();
+    const host = new FakeHost(channel.port2);
+    const store = createSharedState(channel.port1, GRANTED, { opening: { state: { count: 7 }, seq: 3 } });
+
+    expect(store.snapshot()).toEqual({ count: 7 });
+    expect(store.isLoaded()).toBe(true);
+    await flush();
+    expect(host.outstanding).toBe(0);
+  });
+
+  it("decodes the room's tagged numbers, as a push is decoded", () => {
+    channel = new MessageChannel();
+    const store = createSharedState(channel.port1, GRANTED, { opening: { state: encodeFloats({ half: 0.5 }), seq: 1 } });
+
+    expect(store.snapshot()).toEqual({ half: 0.5 });
+  });
+
+  it("still reads on the first subscription, for a push sent before the app listened, and takes a newer fold", async () => {
+    channel = new MessageChannel();
+    const host = new FakeHost(channel.port2);
+    const store = createSharedState(channel.port1, GRANTED, { opening: { state: { count: 7 }, seq: 3 } });
+
+    store.subscribe(() => undefined);
+    await waitFor("the read", () => host.has("state.shared.read"));
+    host.answer(host.take("state.shared.read"), { state: { count: 8 }, seq: 4 });
+    await flush();
+
+    expect(store.snapshot()).toEqual({ count: 8 });
+  });
+
+  it("is not walked back by a read that comes back older", async () => {
+    channel = new MessageChannel();
+    const host = new FakeHost(channel.port2);
+    const store = createSharedState(channel.port1, GRANTED, { opening: { state: { count: 7 }, seq: 5 } });
+
+    store.subscribe(() => undefined);
+    await waitFor("the read", () => host.has("state.shared.read"));
+    host.answer(host.take("state.shared.read"), { state: { count: 6 }, seq: 4 });
+    await flush();
+
+    expect(store.snapshot()).toEqual({ count: 7 });
+  });
+
+  it("reports one it cannot read and shows nothing as vouched for", async () => {
+    channel = new MessageChannel();
+    const host = new FakeHost(channel.port2);
+    const store = createSharedState(channel.port1, GRANTED, { opening: { state: [1, 2], seq: 1 } });
+
+    expect(store.isLoaded()).toBe(false);
+    expect(store.snapshot()).toEqual({});
+    await flush();
+    expect(host.runtimeErrors.join(" ")).toContain("spiral-init");
+  });
+});
+
 describe("optimistic apply", () => {
   it("notifies subscribers before the host has answered", async () => {
     const { store, seen, host } = await wire({ count: 2 }, 1);
@@ -221,6 +286,93 @@ describe("optimistic apply", () => {
 
     host.answer(request, null);
     await written;
+  });
+
+  // The number rule (W9 § 6.8): what goes on the wire holds only integers
+  // within ±(2^53−1); the app keeps its own numbers.
+  it("sends a big integer, a fraction and -0 so every reader takes them, and keeps them as they are", async () => {
+    const { store, host } = await wire({}, 1);
+    const value = { big: 1e300, edge: 2 ** 53, safe: Number.MAX_SAFE_INTEGER, part: 0.25, zero: -0 };
+    const written = store.apply({ set: { path: "v", value } }, { line: "ok", notify: "badge" });
+    // What the room will fold: -0 is 0 on the wire, so it is 0 here too.
+    expect(store.snapshot()).toEqual({ v: { ...value, zero: 0 } });
+    await flush();
+    const request = host.take("state.shared.write");
+    const sent = (request.args as { op: { set: { value: Record<string, unknown> } } }).op.set.value;
+    expect(sent["safe"]).toBe(Number.MAX_SAFE_INTEGER);
+    expect(Object.is(sent["zero"], 0)).toBe(true);
+    for (const key of ["big", "edge", "part"]) expect(typeof sent[key]).toBe("string");
+    host.answer(request, null);
+    await written;
+  });
+
+  it("encodes the numbers of a summary too, which the host copies whole", async () => {
+    const { store, host } = await wire({}, 1);
+    const written = store.apply({ set: { path: "a", value: 1 } }, { line: "ok", notify: "badge", extra: 1e300 } as never);
+    await flush();
+    const request = host.take("state.shared.write");
+    const summary = (request.args as { summary: Record<string, unknown> }).summary;
+    expect(summary["line"]).toBe("ok");
+    expect(typeof summary["extra"]).toBe("string");
+    host.answer(request, null);
+    await written;
+  });
+
+  it("refuses an incr by a fraction or past ±(2^53−1) before it shows or is sent", async () => {
+    const { store, host, seen } = await wire({ n: 1 }, 1);
+    for (const by of [0.5, 2 ** 53, -1e300]) {
+      await expect(store.apply({ incr: { path: "n", by } })).rejects.toThrow(/whole numbers/);
+      await expect(store.apply({ batch: { ops: [{ set: { path: "a", value: 1 } }, { incr: { path: "n", by } }] } })).rejects.toThrow(/whole numbers/);
+    }
+    await flush();
+    expect(seen).toEqual([]);
+    expect(host.outstanding).toBe(0);
+    const ok = store.apply({ incr: { path: "n", by: Number.MAX_SAFE_INTEGER - 1 } });
+    await flush();
+    host.answer(host.take("state.shared.write"), null);
+    await ok;
+  });
+
+  // A number past the rule is TEXT in the room's state, and every reader's
+  // incr counts text from zero (W9 vector «incr a string starts from zero»).
+  // The tap must show what the room will fold, not 2^53 + 1.
+  it("counts an incr over a value that travels as text from zero, as every reader does", async () => {
+    const tag = "\u0001f";
+    for (const stored of [`${tag}9007199254740992`, `${tag}0.5`, `${tag}1e+300`]) {
+      const { store, host } = await wire({ x: stored }, 1);
+      // The app reads its own number back…
+      expect(typeof store.snapshot()["x"]).toBe("number");
+      const written = store.apply({ incr: { path: "x", by: 1 } });
+      // …and the tap shows what the fold gives: text counts as zero.
+      expect(store.snapshot()).toEqual({ x: 1 });
+      await flush();
+      host.answer(host.take("state.shared.write"), null);
+      await written;
+      channel?.port1.close();
+      channel?.port2.close();
+    }
+  });
+
+  it("counts an incr over a value it set to a big number or a fraction itself from zero too", async () => {
+    const { store, host } = await wire({}, 1);
+    const first = store.apply({ set: { path: "x", value: 2 ** 53 } });
+    const second = store.apply({ incr: { path: "x", by: 1 } });
+    expect(store.snapshot()).toEqual({ x: 1 });
+    await flush();
+    host.answer(host.take("state.shared.write"), null);
+    host.answer(host.take("state.shared.write"), null);
+    await Promise.all([first, second]);
+  });
+
+  it("refuses a path whose component is not a string, before it shows or is sent", async () => {
+    const { store, host, seen } = await wire({}, 1);
+    for (const path of [["a", 0.5], ["a", 3], ["by", 1e300, "x"]] as unknown as string[][]) {
+      await expect(store.apply({ set: { path, value: 1 } })).rejects.toThrow(/path/);
+      await expect(store.apply({ batch: { ops: [{ del: { path: "a" } }, { incr: { path, by: 1 } }] } })).rejects.toThrow(/path/);
+    }
+    await flush();
+    expect(seen).toEqual([]);
+    expect(host.outstanding).toBe(0);
   });
 
   it("stacks two taps before either is answered", async () => {
@@ -536,5 +688,94 @@ describe("the roster (§ 5.67)", () => {
     await flush();
 
     expect(heard).toEqual([{ members: [{ userId: "@a:h" }] }]);
+  });
+});
+
+// Forward tolerance: a host newer than this SDK may push a kind it does not
+// know (the retired `write.asking` among them). The shell passes it on as it
+// came; the SDK must leave everything as it was, not adopt it, not tear down.
+describe("a push of a kind the SDK does not know", () => {
+  it("leaves the state, the writes in flight and the listeners alone", async () => {
+    const { store, host, seen } = await wire({ count: 0 }, 1);
+    const members: unknown[] = [];
+    store.onMembersChanged((next) => members.push(next));
+
+    const written = store.apply({ incr: { path: "count", by: 1 } });
+    await flush();
+    const request = host.take("state.shared.write");
+    seen.length = 0;
+
+    channel?.port2.postMessage({ kind: "write.asking" });
+    channel?.port2.postMessage({ kind: "something.newer", state: { count: 99 }, seq: 9, data: { members: [] }, reason: "x" });
+    await flush();
+
+    expect(store.snapshot()).toEqual({ count: 1 });
+    expect(seen).toEqual([]);
+    expect(members).toEqual([]);
+
+    // The write is still in flight: the host's answer settles it.
+    let settled = false;
+    void written.then(() => (settled = true), () => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+    host.answer(request, null);
+    await written;
+    expect(store.snapshot()).toEqual({ count: 1 });
+  });
+});
+
+describe("a full post (I2)", () => {
+  it("rejects the write with the host's `full` as its code, and puts the change back", async () => {
+    const { store, host } = await wire({ count: 2 }, 1);
+
+    const written = store.apply({ incr: { path: "count", by: 1 } });
+    await flush();
+    host.refuse(host.take("state.shared.write"), "full", "the post holds 2000 actions");
+
+    const failure = await written.then(
+      () => undefined,
+      (error: unknown) => error as { code?: unknown; message?: unknown },
+    );
+    expect(failure?.code).toBe("full");
+    expect(failure?.message).toBe("full: the post holds 2000 actions");
+    expect(store.snapshot()).toEqual({ count: 2 });
+  });
+
+  it("gives every refusal its code", async () => {
+    const { store, host } = await wire({ count: 2 }, 1);
+
+    const written = store.apply({ incr: { path: "count", by: 1 } });
+    await flush();
+    host.refuse(host.take("state.shared.write"), "rejected", "stateTooLarge");
+
+    const failure = await written.then(
+      () => undefined,
+      (error: unknown) => error as { code?: unknown },
+    );
+    expect(failure?.code).toBe("rejected");
+  });
+});
+
+describe("catch-up pushes", () => {
+  it("adopts a marked push as the new base and counts it as catching up", async () => {
+    const { store, host } = await wire({ count: 1 }, 1);
+    const before = store.catchUps();
+
+    host.pushCatchUp({ count: 9 }, 5);
+    await flush();
+
+    expect(store.snapshot()).toEqual({ count: 9 });
+    expect(store.catchUps()).toBe(before + 1);
+  });
+
+  it("does not count a live push", async () => {
+    const { store, host } = await wire({ count: 1 }, 1);
+    const before = store.catchUps();
+
+    host.push({ count: 2 }, 2);
+    await flush();
+
+    expect(store.snapshot()).toEqual({ count: 2 });
+    expect(store.catchUps()).toBe(before);
   });
 });

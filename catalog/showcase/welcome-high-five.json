@@ -1,0 +1,7 @@
+{
+  "first": "@vasylyna:example.org",
+  "by": {
+    "@vasylyna:example.org": { "five": true },
+    "@alice:example.org": { "five": true }
+  }
+}

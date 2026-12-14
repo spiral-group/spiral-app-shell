@@ -87,19 +87,46 @@ const IOS_BODY_PX = 17;
 export const textScaleOf = (bodyPx: number, touch: boolean): number =>
   touch && Number.isFinite(bodyPx) && bodyPx > 0 ? Math.round((bodyPx / IOS_BODY_PX) * 100) / 100 : 1;
 
+/** The range a host's scale is held to; the kit's own caps sit inside it. */
+const HOST_SCALE_MIN = 0.5;
+const HOST_SCALE_MAX = 3.5;
+
+/**
+ * A host's text scale (`SpiralInit.textScale`, `viewport.changed`), checked:
+ * a finite number above zero, held to 0.5…3.5 and rounded to 0.01 as the
+ * probe's is. Anything else is `undefined`, and the frame keeps what it had.
+ */
+export const hostTextScale = (value: unknown): number | undefined => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.round(Math.min(HOST_SCALE_MAX, Math.max(HOST_SCALE_MIN, value)) * 100) / 100;
+};
+
+/** The host's scale once one was given; from then on it wins over the probe. */
+let fromHost: number | undefined;
+
 /**
  * Dynamic Type, for the kit's text (368). `-apple-system-body` is the one
  * thing in a document that follows the setting by itself, in a frame with no
- * bridge, so no host has to pass it: its computed size is read off a probe
- * and written to `--s-dt`, which `kit.css` caps and applies.
+ * bridge, so iOS's host doesn't pass it: its computed size is read off a
+ * probe and written to `--s-dt`, which `kit.css` caps and applies.
+ *
+ * Blink doesn't know that style (the probe reads the document's 14 px), so a
+ * host there passes the scale instead (W9 § 8.8): `hostScale`, from
+ * `spiral-init` and again with `viewport.changed`. Once a host has given one,
+ * the probe is not asked again; a later call without a value keeps it.
  */
-export const followTextSize = (): void => {
-  const probe = document.createElement("span");
-  probe.style.font = "-apple-system-body";
-  probe.hidden = true;
-  document.documentElement.append(probe);
-  const scale = textScaleOf(parseFloat(getComputedStyle(probe).fontSize), navigator.maxTouchPoints > 0);
-  probe.remove();
+export const followTextSize = (hostScale?: unknown): void => {
+  const given = hostTextScale(hostScale);
+  if (given !== undefined) fromHost = given;
+  let scale = fromHost;
+  if (scale === undefined) {
+    const probe = document.createElement("span");
+    probe.style.font = "-apple-system-body";
+    probe.hidden = true;
+    document.documentElement.append(probe);
+    scale = textScaleOf(parseFloat(getComputedStyle(probe).fontSize), navigator.maxTouchPoints > 0);
+    probe.remove();
+  }
   document.documentElement.style.setProperty("--s-dt", String(scale));
 };
 

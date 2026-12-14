@@ -34,12 +34,18 @@ starts from the template's showcase state, `catalog/showcase/<id>.json`: the
 post at its most telling moment (a wheel landed on a name, a die resting on
 a six), not its empty start (question 412). The file is a state, or
 `{uk, ru, en}` states when the state holds words; times in it are relative to
-the pack's clock (`"@now-<ms>"`, `"@day"`, `@date+<n>`). `{}` is
+the pack's still clock (`"@now-<ms>"`, `"@day"`, `@date+<n>`; `STILL_CLOCK`),
+one fixed instant, so a repack draws the same bytes for a template that did
+not change. `{}` is
 the empty start. The ruler measures the showcase state as it measures
 the start, in every language at the default and the largest text, and a
 template that fails it is not packed (`showcase.mjs`). A card shows the
 still at rest; a touch runs the template itself, in the viewer's language
 with the room's people (§ 5.61).
+
+Each item's «Change» seed (its source, title, aspect and asks, sent to the
+assistant in one encrypted event) must fit Rust's budget, in every language
+(`catalog-seed.mjs`); the pack refuses one that doesn't and warns within 1 KB.
 
 An item may carry `asks` — {uk, ru, en} — when it needs its owner's words
 before it is a post; the client then starts it with the agent, never
@@ -60,9 +66,11 @@ import { V1_CAPABILITIES } from "../src/artifact/container.ts";
 import { compileJsx } from "../src/runtime/v1/compile.ts";
 import { initLinker, link } from "../src/runtime/v1/link.ts";
 import { checkFacts } from "./catalog-facts.mjs";
+import { templateManifest } from "./catalog-manifest.mjs";
+import { checkSeedBudget } from "./catalog-seed.mjs";
 import { checkSource } from "./check-source.mjs";
 import { openRuler } from "./ruler.mjs";
-import { showcaseFor } from "./showcase.mjs";
+import { STILL_CLOCK, showcaseFor } from "./showcase.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -76,6 +84,15 @@ const index = JSON.parse(readFileSync(join(root, "catalog/index.json"), "utf8"))
 const wrongFacts = checkFacts(index);
 if (wrongFacts.length) {
   console.error(`catalogue facts refused:\n  ${wrongFacts.join("\n  ")}`);
+  process.exit(1);
+}
+// «Change» sends the assistant the whole source in one encrypted event, and
+// Rust refuses one past its budget (`catalog-seed.mjs`): a template over it
+// could never be changed. Refused here, before anything else is measured.
+const seedBudget = checkSeedBudget(index, (item) => readFileSync(join(root, "catalog", item.source), "utf8"));
+for (const warning of seedBudget.warnings) console.warn(`seed budget: ${warning}`);
+if (seedBudget.problems.length) {
+  console.error(`seed budget refused:\n  ${seedBudget.problems.join("\n  ")}`);
   process.exit(1);
 }
 /** The app's languages: the two it is translated into, and the fallback. */
@@ -100,9 +117,11 @@ mkdirSync(out, { recursive: true });
  * `check-capabilities.mjs` holds them equal.
  */
 // 1.2 (question 412): the catalogue's motion helpers and useLayoutEffect, first shipped with the redesigned catalogue.
+// 1.3 (AD68 (3), 2026-12-02): the kit's own Picker, instead of the native <select> posts may no longer use.
 export const RUNTIME_LEVELS = [
   ["1.1", ["useSeats", "useLeaderboard", "Leaderboard", "Scene", "useChanged", "useSealed"]],
   ["1.2", ["animate", "burst", "crossings", "EASE", "spring", "useLayoutEffect"]],
+  ["1.3", ["Picker"]],
 ];
 const importsName = (source, name) =>
   source.split("\n").filter((l) => l.trimStart().startsWith("import")).some((l) => l.split(/[^A-Za-z0-9_]/).includes(name));
@@ -156,21 +175,16 @@ for (const item of index.items) {
     failures.push(`${item.id}: ${[...refused, ...layout.map((p) => `[${p.language}][${p.mode}][${p.code}] ${p.message}`)].join("; ")}`);
     continue;
   }
-  // The same manifest a generated draft carries, named for the template.
-  // Key order is the wire order (container.rs): the client packs this TEXT.
+  // The manifest TEXT the client packs (catalog-manifest.mjs), read as an
+  // app reads it: one it would refuse refuses the template here.
   const runtime = runtimeFor(source);
-  const manifest = JSON.stringify({
-    app_id: `tpl-${item.id}`,
-    runtime,
-    // The module the client packs is the compiled one (`module` below). An
-    // app built before it reads `source` and packs that under this name, and
-    // its frame compiles whatever it gets, as it always has.
-    entry: "app.js",
-    aspect: item.aspect,
-    state_channel: "matrix",
-    capabilities: capabilitiesFor(source),
-    limits: { max_state_bytes: 16384 },
-  });
+  let manifest;
+  try {
+    manifest = templateManifest({ id: item.id, runtime, aspect: item.aspect, capabilities: capabilitiesFor(source) });
+  } catch (error) {
+    failures.push(`${item.id}: its manifest is not one an app reads: ${error instanceof Error ? error.message : String(error)}`);
+    continue;
+  }
   const dir = join(out, item.id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "app.jsx"), source);
@@ -182,7 +196,9 @@ for (const item of index.items) {
   const stillDigests = {};
   for (const language of LANGUAGES) {
     stills[language] = `${item.id}/still.${language}.jpg`;
-    await ruler.still(source, join(out, stills[language]), { language, state: showcaseFor(item.id, language, Date.now()) });
+    // At the pack's fixed clock, seeded by the template: the same bytes in
+    // every pack until the template changes (`ruler.mjs`, `still`).
+    await ruler.still(source, join(out, stills[language]), { language, state: showcaseFor(item.id, language, STILL_CLOCK), clock: STILL_CLOCK, seed: item.id });
     stillDigests[language] = sha256(join(out, stills[language]));
   }
   const digests = { module: sha256(join(dir, "app.js")), stills: stillDigests };

@@ -30,22 +30,25 @@ const QUIZ = [
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     progress: (i, n, done) => `Питання ${i} з ${n} · пройшли ${done}`,
     yours: (s, n) => `Твій результат: ${s}/${n}`,
     waiting: (done) => `Пройшли ${done} · чекаємо на інших`, all: (done) => `Пройшли всі: ${done}`, right: "Правильно!", wrong: (a) => `Ні — ${a}`,
-    line: (name, s, n, done) => `${name}: ${s}/${n} · пройшли ${done}`,
+    line: (s, n, done) => `${s}/${n} · пройшли ${done}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     progress: (i, n, done) => `Вопрос ${i} из ${n} · прошли ${done}`,
     yours: (s, n) => `Твой результат: ${s}/${n}`,
     waiting: (done) => `Прошли ${done} · ждём остальных`, all: (done) => `Прошли все: ${done}`, right: "Верно!", wrong: (a) => `Нет — ${a}`,
-    line: (name, s, n, done) => `${name}: ${s}/${n} · прошли ${done}`,
+    line: (s, n, done) => `${s}/${n} · прошли ${done}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     progress: (i, n, done) => `Question ${i} of ${n} · ${done} finished`,
     yours: (s, n) => `Your score: ${s}/${n}`,
     waiting: (done) => `${done} finished · waiting for the rest`, all: (done) => `Everyone finished: ${done}`, right: "Right!", wrong: (a) => `No — ${a}`,
-    line: (name, s, n, done) => `${name}: ${s}/${n} · ${done} finished`,
+    line: (s, n, done) => `${s}/${n} · ${done} finished`,
   },
 };
 const ANSWERS = QUIZ.map((q) => q.answer);
@@ -164,6 +167,14 @@ export default function App() {
   // player never saw whether they were right, and a second tap answered the
   // next question with the same letter.
   const [shown, setShown] = useState(null);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const pick = (idx) => {
     if (shown || finished) return;
     const q = QUESTIONS[step];
@@ -178,13 +189,13 @@ export default function App() {
       const { step: at, idx } = shown;
       setShown(null);
       if (at !== QUESTIONS.length - 1) {
-        setMine(`a${at}`, idx);
+        wrote(setMine(`a${at}`, idx));
         return;
       }
       // The last answer carries the line: one action.
       const score = scoreOf({ ...mine, [`a${at}`]: idx });
       const count = results.filter((r) => r.id !== Spiral.viewer).length + 1;
-      setMine(`a${at}`, idx, summary({ line: every((w) => w.line(nameOf(Spiral.viewer), score, QUESTIONS.length, count)) }))?.catch?.(() => {});
+      wrote(setMine(`a${at}`, idx, summary({ line: every((w) => w.line(score, QUESTIONS.length, count)) })));
     }, 1000);
     return () => clearTimeout(t);
   }, [shown]);
@@ -246,7 +257,7 @@ export default function App() {
             <span className="qz-bulbs" aria-hidden="true">
               {QUESTIONS.map((_, i) => <i key={i} className={i < step ? "qz-lit" : i === step ? "qz-now" : undefined} />)}
             </span>
-            <span ref={verdictRef} className={`qz-say${shown ? (shown.idx === q.answer ? " qz-yes" : " qz-no") : ""}`}>{shown ? (shown.idx === q.answer ? w.right : w.wrong(q.options[q.answer])) : w.progress(step + 1, QUESTIONS.length, results.length)}</span>
+            <span ref={verdictRef} className={`qz-say${shown ? (shown.idx === q.answer ? " qz-yes" : " qz-no") : ""}`}>{shown ? (shown.idx === q.answer ? w.right : w.wrong(q.options[q.answer])) : failed ? w.failed : w.progress(step + 1, QUESTIONS.length, results.length)}</span>
           </div>
         </div>
       </Scene>
@@ -289,7 +300,7 @@ export default function App() {
         </Only>
         {/* «Waiting for the rest» only while someone in the room has not
             finished: it said so for ever, alone too. */}
-        <div className="qz-foot"><span className="qz-say">{results.length >= (members?.length ?? Infinity) ? w.all(results.length) : w.waiting(results.length)}</span></div>
+        <div className="qz-foot"><span className="qz-say">{failed ? w.failed : results.length >= (members?.length ?? Infinity) ? w.all(results.length) : w.waiting(results.length)}</span></div>
       </div>
     </Scene>
   );

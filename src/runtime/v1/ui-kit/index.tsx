@@ -14,11 +14,13 @@ the tokens change changes here too. A scene's are its own picture (§ 5.76),
 also in `kit.css`: a component never carries a hex.
 
 Deliberately NOT here: anything that needs an icon set (a whole font to
-ship), anything that navigates, anything that opens a sheet. A post is a
-timeline row; a control that takes over the screen is a different feature.
+ship), anything that navigates, anything that opens a window outside the
+post. A post is a timeline row; a control that takes over the screen is a
+different feature. `Picker`'s list opens inside the post's own frame, drawn
+here, because the native `<select>` cannot (AD68 (3)).
 */
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 /* Where the app is shown. The bootstrap writes the host's `viewport.changed`
    to `html[data-spiral-viewport]` and fires `spiral-viewport`; the kit's CSS
@@ -758,6 +760,10 @@ export interface InputProps {
  * control surface — but a field IS the one place text is meant to be touched,
  * so it turns selection back on for itself. Without that the caret never
  * appears and the keyboard never comes up, and the field reads as broken.
+ *
+ * Only the three kinds reach the DOM: `kind="date"` written by a model would
+ * otherwise be a native date picker, which opens nothing on Android and covers
+ * the chat on iPhone (AD68 (3)). Anything else is a text field.
  */
 export const Input = ({
   value,
@@ -771,7 +777,7 @@ export const Input = ({
     {label !== undefined && <span className="s-input__label">{label}</span>}
     <input
       className="s-input__field"
-      type={kind}
+      type={kind === "number" || kind === "password" ? kind : "text"}
       inputMode={kind === "number" ? "decimal" : undefined}
       value={value}
       placeholder={placeholder}
@@ -780,6 +786,224 @@ export const Input = ({
     />
   </label>
 );
+
+/** What a `Picker` stores: the option's own value, never its label. */
+export type PickerValue = string | number;
+
+export interface PickerOption {
+  readonly value: PickerValue;
+  /** What the list and the field show; the value itself when omitted. */
+  readonly label?: string;
+  /** A quiet word at the end of the row: a count, a time. */
+  readonly detail?: string;
+  readonly disabled?: boolean;
+}
+
+export interface PickerProps {
+  /** The picked value; nothing picked yet when it matches no option. */
+  readonly value: PickerValue | null | undefined;
+  /** Plain values (`["Київ", "Львів"]`) or `{ value, label, detail }`. */
+  readonly options: readonly (PickerValue | PickerOption)[];
+  /** Called with the option's value, never the click event. */
+  readonly onChange: (value: PickerValue) => void;
+  /** Above the field, as the sheet's title, and what a screen reader says. */
+  readonly label?: string;
+  /** In the field while nothing is picked. */
+  readonly placeholder?: string;
+  readonly disabled?: boolean;
+}
+
+const PICKER_WORDS: Record<string, { readonly choose: string; readonly close: string }> = {
+  uk: { choose: "Оберіть…", close: "Закрити" },
+  ru: { choose: "Выберите…", close: "Закрыть" },
+  en: { choose: "Choose…", close: "Close" },
+};
+
+const pickerOption = (option: PickerValue | PickerOption): PickerOption & { readonly label: string } =>
+  typeof option === "object" && option !== null
+    ? { ...option, label: option.label ?? String(option.value) }
+    : { value: option, label: String(option) };
+
+/**
+ * One of many — a city, an hour, a month — when the list is too long for a
+ * row of `Choice`s (AD68 (3), 2026-11-30).
+ *
+ * The native `<select>` opens a window outside the post: in Android's posts
+ * process it opens nothing at all, and on iPhone a system sheet covers the
+ * chat. So the list is the kit's own, inside the post's frame: a modal
+ * `<dialog>` in the frame's top layer, which keeps the scene's ink and face
+ * (it is still the scene's child in the DOM), takes the focus while it is
+ * open, closes on Escape, a tap outside it or ✕, and hands the focus back to
+ * the field. The list scrolls inside the sheet; the post itself never does.
+ */
+export const Picker = ({ value, options, onChange, label, placeholder, disabled = false }: PickerProps): ReactNode => {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  // Opened by a key, the focus goes to the picked option, as a list box's
+  // does; opened by a finger, to the list itself, so no focus ring lands on
+  // an option nobody pointed at. Either way the arrows walk the list.
+  const byKey = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fieldRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+  const id = useId();
+  const words = PICKER_WORDS[kitLanguage()] ?? PICKER_WORDS["en"]!;
+  const items = options.map(pickerOption);
+  const pickedIndex = items.findIndex((item) => item.value === value);
+  const picked = pickedIndex === -1 ? undefined : items[pickedIndex];
+  const title = label ?? placeholder ?? words.choose;
+  const enabled = (index: number): boolean => items[index] !== undefined && items[index]!.disabled !== true;
+  // Where the list starts: the picked option, else the first that is on; a
+  // disabled option never holds the list's one tab stop.
+  const firstEnabled = items.findIndex((_, index) => enabled(index));
+  const startIndex = enabled(pickedIndex) ? pickedIndex : firstEnabled;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null) return;
+    // The browser closes a modal dialog on Escape by itself; the state follows.
+    const closed = () => setOpen(false);
+    dialog.addEventListener("close", closed);
+    return () => dialog.removeEventListener("close", closed);
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null) return;
+    if (open) {
+      wasOpen.current = true;
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          dialog.setAttribute("open", "");
+        }
+      }
+      const start = startIndex;
+      setActive(start);
+      const option = start === -1 ? undefined : listRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[start];
+      option?.scrollIntoView?.({ block: "nearest" });
+      (byKey.current ? option : listRef.current)?.focus();
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (dialog.open) {
+        if (typeof dialog.close === "function") dialog.close();
+        else dialog.removeAttribute("open");
+      }
+      fieldRef.current?.focus();
+    }
+    // `pickedIndex` is read when the sheet opens, not followed while it is open.
+  }, [open]);
+
+  const choose = (next: PickerValue): void => {
+    setOpen(false);
+    if (next !== value) onChange(next);
+  };
+
+  // Up, down, Home and End walk the list; Enter and Space are the option's own.
+  const move = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const all = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
+    if (all.length === 0) return;
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const on = all.map((_, index) => index).filter(enabled);
+    if (on.length === 0) return;
+    // From the list itself, the first arrow lands where the list starts.
+    const to =
+      event.key === "ArrowDown" ? (at === -1 ? startIndex : (on.find((index) => index > at) ?? at))
+      : event.key === "ArrowUp" ? (at === -1 ? startIndex : ([...on].reverse().find((index) => index < at) ?? at))
+      : event.key === "Home" ? on[0]
+      : event.key === "End" ? on[on.length - 1]
+      : undefined;
+    if (to === undefined || to === -1) return;
+    event.preventDefault();
+    all[to]?.focus();
+    all[to]?.scrollIntoView?.({ block: "nearest" });
+  };
+
+  return (
+    <div className="s-picker">
+      {label !== undefined && (
+        <span className="s-input__label" id={`${id}-label`}>
+          {label}
+        </span>
+      )}
+      <button
+        ref={fieldRef}
+        type="button"
+        className={`s-picker__field${picked === undefined ? " s-picker__field--empty" : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-labelledby={label !== undefined ? `${id}-label ${id}-value` : `${id}-value`}
+        disabled={disabled}
+        onClick={(event) => {
+          // `detail` counts pointer clicks; a key's click has none.
+          byKey.current = event.detail === 0;
+          setOpen(true);
+        }}
+      >
+        <span className="s-picker__value" id={`${id}-value`}>
+          {picked?.label ?? placeholder ?? words.choose}
+        </span>
+        <span className="s-picker__chevron" aria-hidden="true">
+          ⌄
+        </span>
+      </button>
+      <dialog
+        ref={dialogRef}
+        className="s-picker__sheet"
+        aria-labelledby={`${id}-title`}
+        onClick={(event) => {
+          // The dialog is the whole frame; only the panel is the sheet. A tap
+          // on what is around it is a tap outside.
+          if (event.target === event.currentTarget) setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          setOpen(false);
+        }}
+      >
+        {open && (
+          <div className="s-picker__panel">
+            <div className="s-picker__head">
+              <span className="s-picker__title" id={`${id}-title`}>
+                {title}
+              </span>
+              <button type="button" className="s-picker__close" aria-label={words.close} onClick={() => setOpen(false)}>
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
+            <div className="s-picker__list" role="listbox" aria-labelledby={`${id}-title`} ref={listRef} tabIndex={-1} onKeyDown={move}>
+              {items.map((item, index) => {
+                const isPicked = index === pickedIndex;
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    role="option"
+                    aria-selected={isPicked}
+                    className={`s-picker__option${isPicked ? " s-picker__option--picked" : ""}`}
+                    tabIndex={index === active ? 0 : -1}
+                    disabled={item.disabled === true}
+                    onFocus={() => setActive(index)}
+                    onClick={() => choose(item.value)}
+                  >
+                    <span className="s-picker__label">{item.label}</span>
+                    {item.detail !== undefined ? <span className="s-picker__detail">{item.detail}</span> : null}
+                    <span className="s-picker__tick" aria-hidden="true">
+                      {isPicked ? "✓" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </dialog>
+    </div>
+  );
+};
 
 /** The quiet line under everything: counts, who is left, when it closes. */
 /**

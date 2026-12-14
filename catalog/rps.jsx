@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useSealed, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Stack, Fill, Row, Text, Meta, Button, Only } from "@spiral/ui";
 import { animate, burst, EASE } from "@spiral/play";
@@ -11,36 +11,39 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 // is «in the envelope» until it is opened — the seal, in words a person uses.
 const WORDS = {
   uk: {
-    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    failed: "Не вдалося записати — спробуйте ще раз",
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (b) => `звільнено місце: ${b}`, sure: "Точно? Партія закінчиться", left: "місце звільнено", call: (n) => `Покликати: ${n}`, called: (b) => `запрошення до гри: ${b}`,
     title: "Камінь, ножиці, папір", move: { rock: "Камінь", scissors: "Ножиці", paper: "Папір" },
-    round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`,
+    round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`, win: (a, b) => `перемога · ${a}:${b}`, duel: (k, a, b, r) => `раунд ${k}: ${a} проти ${b} — ${r}`, roundWon: "перемога",
     pick: "Ваш хід — обирайте", theirs: (n) => `${n}: хід уже в конверті — обирайте`, sealed: (n) => `Ваш хід у конверті · ${n} ще обирає`,
     opens: (n) => `Чекаємо, поки ${n} відкриє свій хід`, alone: "Ваш хід у конверті · чекаємо на суперника", elsewhere: "Ваш хід зроблено на іншому телефоні — відкрийте пост там",
     watch: "Двоє грають, решта дивиться", take: "Оберіть — і ви в грі", draw: "нічия", roundOf: (n) => `раунд ${n}`,
     last: (k, a, b, w) => `Раунд ${k}: ${a} · ${b} — ${w}`, again: "Ще матч", fresh: "Новий матч", broken: (n) => `${n}: відкритий хід не той, що в конверті`,
-    inEnvelope: (n) => `${n}: хід у конверті`, plays: (n) => `${n} у грі`, history: "Раунди", you: "ви", bestOf: `До ${WIN} перемог`,
+    inEnvelope: "хід у конверті", plays: "у грі", history: "Раунди", you: "ви", bestOf: `До ${WIN} перемог`,
     You: "Ви", yourMove: "ваш хід", chosen: "обрано", thinking: "обирає…", open: "грайте!", waitChip: "чекаємо…", opening: "Відкриваємо…", roundYours: "Раунд ваш!", roundTo: (n) => `Раунд за: ${n}`, drawAgain: "Нічия — ще раз",
   },
   ru: {
-    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    failed: "Не удалось записать — попробуйте ещё раз",
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (b) => `освобождено место: ${b}`, sure: "Точно? Партия закончится", left: "место освобождено", call: (n) => `Позвать: ${n}`, called: (b) => `приглашение в игру: ${b}`,
     title: "Камень, ножницы, бумага", move: { rock: "Камень", scissors: "Ножницы", paper: "Бумага" },
-    round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`,
+    round: (n, a, b) => `Раунд ${n} · ${a}:${b}`, won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`, win: (a, b) => `победа · ${a}:${b}`, duel: (k, a, b, r) => `раунд ${k}: ${a} против ${b} — ${r}`, roundWon: "победа",
     pick: "Ваш ход — выбирайте", theirs: (n) => `${n}: ход уже в конверте — выбирайте`, sealed: (n) => `Ваш ход в конверте · ${n} ещё выбирает`,
     opens: (n) => `Ждём, пока ${n} откроет свой ход`, alone: "Ваш ход в конверте · ждём соперника", elsewhere: "Ваш ход сделан на другом телефоне — откройте пост там",
     watch: "Двое играют, остальные смотрят", take: "Выберите — и вы в игре", draw: "ничья", roundOf: (n) => `раунд ${n}`,
     last: (k, a, b, w) => `Раунд ${k}: ${a} · ${b} — ${w}`, again: "Ещё матч", fresh: "Новый матч", broken: (n) => `${n}: открытый ход не тот, что в конверте`,
-    inEnvelope: (n) => `${n}: ход в конверте`, plays: (n) => `${n} в игре`, history: "Раунды", you: "вы", bestOf: `До ${WIN} побед`,
+    inEnvelope: "ход в конверте", plays: "в игре", history: "Раунды", you: "вы", bestOf: `До ${WIN} побед`,
     You: "Вы", yourMove: "ваш ход", chosen: "выбрано", thinking: "выбирает…", open: "играйте!", waitChip: "ждём…", opening: "Открываем…", roundYours: "Раунд ваш!", roundTo: (n) => `Раунд за: ${n}`, drawAgain: "Ничья — ещё раз",
   },
   en: {
-    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    failed: "Couldn't save that — try again",
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (b) => `freed ${b}'s seat`, sure: "Sure? This ends the game", left: "gave up the seat", call: (n) => `Invite ${n}`, called: (b) => `invited ${b} to play`,
     title: "Rock, paper, scissors", move: { rock: "Rock", scissors: "Scissors", paper: "Paper" },
-    round: (n, a, b) => `Round ${n} · ${a}:${b}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`,
+    round: (n, a, b) => `Round ${n} · ${a}:${b}`, won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`, win: (a, b) => `won · ${a}:${b}`, duel: (k, a, b, r) => `round ${k}: ${a} vs ${b} — ${r}`, roundWon: "won",
     pick: "Your move — pick one", theirs: (n) => `${n}'s move is sealed — your pick`, sealed: (n) => `Your move is sealed · ${n} is picking`,
     opens: (n) => `Waiting for ${n} to open their move`, alone: "Your move is sealed · waiting for an opponent", elsewhere: "You moved on another phone — open the post there",
     watch: "Two play, the rest watch", take: "Pick one to play", draw: "a draw", roundOf: (n) => `round ${n}`,
     last: (k, a, b, w) => `Round ${k}: ${a} · ${b} — ${w}`, again: "Another match", fresh: "New match", broken: (n) => `${n} opened a move other than the sealed one`,
-    inEnvelope: (n) => `${n} has sealed a move`, plays: (n) => `${n} joined`, history: "Rounds", you: "you", bestOf: `First to ${WIN} wins`,
+    inEnvelope: "sealed a move", plays: "joined", history: "Rounds", you: "you", bestOf: `First to ${WIN} wins`,
     You: "You", yourMove: "your move", chosen: "picked", thinking: "picking…", open: "join in", waitChip: "waiting…", opening: "Opening…", roundYours: "Your round!", roundTo: (n) => `${n} takes the round`, drawAgain: "Draw — go again",
   },
 };
@@ -89,7 +92,7 @@ const CSS = `
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
 // way ends with the seat, so the first tap only asks.
-function SeatTools({ w, seats, members, free, live, onLeave }) {
+function SeatTools({ w, seats, members, free, live, onLeave, wrote }) {
   const [sure, setSure] = useState(false);
   const [called, setCalled] = useState([]);
   const sound = useSound();
@@ -97,10 +100,10 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
   const me = Spiral.viewer;
   if (!seats.mine) return null;
   const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
-  const myName = shortName(members?.find((m) => m.userId === me));
   const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
   const call = (m) => {
-    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    // Refused, nobody was called: their button comes back.
+    Promise.resolve(wrote(seats.invite(free, m.userId, every((w) => w.called(shortName(m)))))).catch(() => setCalled((ids) => ids.filter((id) => id !== m.userId)));
     setCalled((ids) => [...ids, m.userId]);
     sound("pick");
     haptic("light");
@@ -112,7 +115,7 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
       return;
     }
     onLeave();
-    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    wrote(seats.leave(summary({ line: every((w) => w.left), mention: Object.values(seats.who).filter((id) => id !== me) })));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -146,7 +149,7 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
       haptic("warning");
       return;
     }
-    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -154,9 +157,32 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
   return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
 }
 
+// The head's title, or a refused write said in its place: two lines of the
+// kit's small text over the title, which stays there unseen, so the head
+// keeps its height and nothing below it moves.
+const Titled = ({ line, style, children }) => (
+  <Text variant="title" truncate style={line ? { ...style, position: "relative", overflow: "visible" } : style}>
+    {line ? (
+      <>
+        <span aria-hidden="true" style={{ display: "block", visibility: "hidden", overflow: "hidden", textOverflow: "ellipsis" }}>{children}</span>
+        <span style={{ position: "absolute", left: 0, right: style?.paddingRight ?? 0, top: "50%", transform: "translateY(-50%)", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", whiteSpace: "normal", fontSize: "calc(clamp(11px, 4cqmin, 14px) * var(--s-type, 1))", lineHeight: 1.1, fontWeight: 650, letterSpacing: 0 }}>{line}</span>
+      </>
+    ) : children}
+  </Text>
+);
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
   // When the game last moved: what `FreeSeat` counts from.
@@ -203,10 +229,11 @@ export default function App() {
       const win = winnerOf(a, b);
       const sa = score.A + (win === "A" ? 1 : 0), sb = score.B + (win === "B" ? 1 : 0);
       const done = sa === WIN || sb === WIN;
-      const line = every((w) => done
-        ? w.won(first(seats.who[sa === WIN ? "A" : "B"]), Math.max(sa, sb), Math.min(sa, sb))
-        : w.last(current - from + 1, `${first(seats.who.A)} ${HAND[a]}`, `${first(seats.who.B)} ${HAND[b]}`, win ? first(seats.who[win]) : w.draw));
       const them = seats.who[other(side)];
+      const high = Math.max(sa, sb), low = Math.min(sa, sb);
+      const line = every((w) => done
+        ? (sa === WIN ? "A" : "B") === side ? w.win(high, low) : w.won(first(them), high, low)
+        : w.duel(current - from + 1, HAND[mine], HAND[theirs], !win ? w.draw : win === side ? w.roundWon : first(them)));
       return summary({ line, ...(done ? { result: them } : { turn: them }) });
     },
   });
@@ -301,17 +328,20 @@ export default function App() {
     haptic("medium");
     sound("tap");
     let side = mySide;
-    if (!side) {
-      side = !seats.who.A ? "A" : "B";
-      await seats.sit(side, summary({ line: every((w) => w.plays(first(me))) }));
-    }
-    const them = seats.who[other(side)];
-    const theyMoved = them ? sealedRound.sealed.includes(them) : false;
-    // Whoever moves first tells the other it is their move; whoever moves
-    // second tells the first to open theirs.
-    const told = theyMoved ? { turn: them } : seats.ping(other(side));
-    apply(stamp)?.catch?.(() => {});
-    await sealedRound.seal(move, summary({ line: every((w) => w.inEnvelope(first(me))), ...told }));
+    // A refused seat or move is said in the head; the move stays to make.
+    try {
+      if (!side) {
+        side = !seats.who.A ? "A" : "B";
+        await wrote(seats.sit(side, summary({ line: every((w) => w.plays) })));
+      }
+      const them = seats.who[other(side)];
+      const theyMoved = them ? sealedRound.sealed.includes(them) : false;
+      // Whoever moves first tells the other it is their move; whoever moves
+      // second tells the first to open theirs.
+      const told = theyMoved ? { turn: them } : seats.ping(other(side));
+      put(stamp)?.catch?.(() => {});
+      await wrote(sealedRound.seal(move, summary({ line: every((w) => w.inEnvelope), ...told })));
+    } catch { /* said */ }
   };
 
   // A new match from the next round; the other player is called to it.
@@ -339,6 +369,15 @@ export default function App() {
     ? (seats.who[shownWinner] === me ? w.youWon(WIN, Math.min(shownScore.A, shownScore.B)) : w.won(first(seats.who[shownWinner]), WIN, Math.min(shownScore.A, shownScore.B)))
     : !seats.who.A && !seats.who.B && rounds.length === 0 ? w.title
     : w.round(shownRounds.length + 1, s1, s2);
+  // The line stays while the head says what it said when the write was
+  // turned away: a move, a turn or a result coming in takes it off.
+  const failedAt = useRef(null);
+  const refused = failed && (failedAt.current === null || failedAt.current === title);
+  useEffect(() => {
+    if (!failed) failedAt.current = null;
+    else if (failedAt.current === null) failedAt.current = title;
+    else if (failedAt.current !== title) setFailed(false);
+  }, [failed, title]);
 
   const waiting = sealedRound.broken.length ? w.broken(first(sealedRound.broken[0]))
     : !mySide ? (seats.full ? w.watch : sealedRound.sealed.length ? w.theirs(first(sealedRound.sealed[0])) : w.take)
@@ -409,7 +448,7 @@ export default function App() {
     <Scene theme="party" bg="radial-gradient(110% 85% at 50% 0%, #c0284a, #5b0f1f 76%)">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" truncate>{title}</Text>
+        <Titled line={refused ? w.failed : null}>{title}</Titled>
         <Fill>
           <div ref={stageRef} className="rps-stage">
             <div className="rps-duel">{order.map(card)}</div>
@@ -429,7 +468,7 @@ export default function App() {
           <Meta>{w.history}: {rounds.length ? rounds.map((r) => `${HAND[r.a]}${HAND[r.b]}`).join("  ") : "—"}</Meta>
           {last && <Meta>{w.last(last.k - from + 1, `${first(seats.who.A)} ${HAND[last.a]}`, `${first(seats.who.B)} ${HAND[last.b]}`, last.win ? first(seats.who[last.win]) : w.draw)}</Meta>}
           <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
-          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={rounds.length > 0 && !over} onLeave={clear} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={rounds.length > 0 && !over} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>
     </Scene>

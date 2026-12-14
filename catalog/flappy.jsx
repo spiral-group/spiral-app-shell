@@ -5,9 +5,9 @@ import { Scene, Stack, Fill, Row, Text, Meta, Only, Leaderboard } from "@spiral/
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { title: "Пташка", none: "рекорду ще немає", ready: "Торкніться, щоб летіти", over: (s) => `Кінець · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, record: "Новий рекорд!", flying: "Тримайтеся між трубами" },
-  ru: { title: "Птичка", none: "рекорда ещё нет", ready: "Коснитесь, чтобы лететь", over: (s) => `Конец · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, record: "Новый рекорд!", flying: "Держитесь между трубами" },
-  en: { title: "Birdie", none: "no record yet", ready: "Tap to fly", over: (s) => `Game over · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, record: "New record!", flying: "Stay between the pipes" },
+  uk: { title: "Пташка", none: "рекорду ще немає", ready: "Торкніться, щоб летіти", over: (s) => `Кінець · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, record: "Новий рекорд!", flying: "Тримайтеся між трубами", failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { title: "Птичка", none: "рекорда ещё нет", ready: "Коснитесь, чтобы лететь", over: (s) => `Конец · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, record: "Новый рекорд!", flying: "Держитесь между трубами", failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { title: "Birdie", none: "no record yet", ready: "Tap to fly", over: (s) => `Game over · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, record: "New record!", flying: "Stay between the pipes", failed: "Couldn't save that — try again" },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
 
@@ -112,6 +112,10 @@ const Cup = () => (
   </svg>
 );
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const board = useLeaderboard();
@@ -125,6 +129,16 @@ export default function App() {
   const game = useRef(fresh());
   const [score, setScore] = useState(0);
   const [mode, setMode] = useState("ready");
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new game starts with a clean card.
+  useEffect(() => { if (failed && mode !== "over") setFailed(false); }, [mode]);
   // Whether this game beat the player's own best, decided at the crash —
   // the table updates a moment later and must not change what the card says.
   const [record, setRecord] = useState(false);
@@ -368,7 +382,7 @@ export default function App() {
   // A finished game goes to the chat's table once; a record beaten pings
   // whoever held it (useLeaderboard).
   useEffect(() => {
-    if (mode === "over" && game.current.score > 0) board.submit(game.current.score);
+    if (mode === "over" && game.current.score > 0) wrote(board.submit(game.current.score));
   }, [mode]);
 
   const tap = () => {
@@ -416,9 +430,9 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
                 <div ref={arrive} style={{ minWidth: "58%", maxWidth: "86%", padding: "12px 16px", borderRadius: 18, background: "rgb(255 253 245 / 0.96)", color: "#3b2408", textAlign: "center", boxShadow: "0 10px 26px rgb(10 40 60 / 0.35), 0 0 0 3px #f5b52a" }}>
                   <div style={{ fontWeight: 900, fontSize: "clamp(17px, 7cqmin, 28px)", lineHeight: 1.15 }}>{w.over(game.current.score)}</div>
-                  {(record || mine) && (
-                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record ? "#c2410c" : "#7a5a2e" }}>
-                      {record ? w.record : w.best(mine)}
+                  {(failed || record || mine) && (
+                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record && !failed ? "#c2410c" : "#7a5a2e" }}>
+                      {failed ? unsaved(w) : record ? w.record : w.best(mine)}
                     </div>
                   )}
                 </div>

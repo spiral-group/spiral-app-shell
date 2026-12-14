@@ -20,15 +20,15 @@ const GOAL = {
 const WORDS = {
   uk: {
     add: "Додати", take: "Забрати своє", amount: "Скільки додати", left: (n, u) => `Лишилось ${n} ${u}`, reached: "Ціль досягнуто! 🎉", first: "Додайте перший внесок",
-    added: (who, n, u, total, target) => `${who}: +${n} ${u} · ${total} з ${target}`, won: (name) => `Є! ${name} 🎉`, failed: "Не вдалося записати — спробуйте ще раз",
+    added: (n, u, total, target) => `+${n} ${u} · ${total} з ${target}`, won: (name) => `Є! ${name} 🎉`, failed: "Не вдалося записати — спробуйте ще раз",
   },
   ru: {
     add: "Добавить", take: "Забрать своё", amount: "Сколько добавить", left: (n, u) => `Осталось ${n} ${u}`, reached: "Цель достигнута! 🎉", first: "Добавьте первый вклад",
-    added: (who, n, u, total, target) => `${who}: +${n} ${u} · ${total} из ${target}`, won: (name) => `Есть! ${name} 🎉`, failed: "Не удалось записать — попробуйте ещё раз",
+    added: (n, u, total, target) => `+${n} ${u} · ${total} из ${target}`, won: (name) => `Есть! ${name} 🎉`, failed: "Не удалось записать — попробуйте ещё раз",
   },
   en: {
     add: "Add", take: "Take mine back", amount: "How much to add", left: (n, u) => `${n} ${u} to go`, reached: "Goal reached! 🎉", first: "Add the first share",
-    added: (who, n, u, total, target) => `${who}: +${n} ${u} · ${total} of ${target}`, won: (name) => `Done! ${name} 🎉`, failed: "Couldn't save that — try again",
+    added: (n, u, total, target) => `+${n} ${u} · ${total} of ${target}`, won: (name) => `Done! ${name} 🎉`, failed: "Couldn't save that — try again",
   },
 };
 
@@ -109,20 +109,19 @@ export default function App() {
     const next = total + amount;
     const crossed = !reached && next >= GOAL.target;
     if (crossed) haptic("success");
-    const who = nameOf(me).split(" ")[0];
     setFailed(false);
     Promise.resolve(apply(
       { incr: { path: Spiral.mine("added"), by: amount } },
       summary({
-        line: every((w, l) => (crossed ? w.won(said(GOAL.name, l)) : w.added(who, amount, said(GOAL.unit, l), next, GOAL.target))),
+        line: every((w, l) => (crossed ? w.won(said(GOAL.name, l)) : w.added(amount, said(GOAL.unit, l), next, GOAL.target))),
         result: crossed ? shares.map((s) => s.userId).filter((id) => id !== me) : undefined,
       }),
-    )).catch(() => setFailed(true));
+    )).catch((e) => { if (e?.code !== "full") setFailed(true); });
   };
   const takeBack = () => {
     sound("tap");
     haptic("light");
-    Promise.resolve(apply({ incr: { path: Spiral.mine("added"), by: -Math.min(amount, mine) } })).catch(() => setFailed(true));
+    Promise.resolve(apply({ incr: { path: Spiral.mine("added"), by: -Math.min(amount, mine) } })).catch((e) => { if (e?.code !== "full") setFailed(true); });
   };
 
   const unit = said(GOAL.unit);

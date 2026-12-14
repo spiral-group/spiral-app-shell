@@ -26,19 +26,19 @@ const WORDS = {
     answer: "Ваша відповідь", seal: "У конверт ✉️", sealed: "Ваша відповідь у конверті", count: (a, all) => `Відповіли ${a} з ${all}`,
     open: "Відкрити всі", waiting: "Відкриється, коли відповідять усі", opens: "конверт ще не відкрито", remind: "Нагадати", reminded: "Нагадали",
     next: "Наступне питання", other: "Інше питання", own: "Своє питання", set: "Поставити", late: "Конверти вже відкрито", elsewhere: "Ви відповіли на іншому телефоні",
-    answered: (n) => `${n}: відповідь у конверті`, nudge: (n) => `${n} чекає на вашу відповідь`, reveal: "Усі конверти відкрито ✉️", fresh: "Нове питання — відповідайте наосліп", failed: "Не вдалося записати — спробуйте ще раз",
+    answered: "відповідь у конверті", nudge: "чекаємо на вашу відповідь", reveal: "Усі конверти відкрито ✉️", fresh: "Нове питання — відповідайте наосліп", failed: "Не вдалося записати — спробуйте ще раз",
   },
   ru: {
     answer: "Ваш ответ", seal: "В конверт ✉️", sealed: "Ваш ответ в конверте", count: (a, all) => `Ответили ${a} из ${all}`,
     open: "Открыть все", waiting: "Откроется, когда ответят все", opens: "конверт ещё не открыт", remind: "Напомнить", reminded: "Напомнили",
     next: "Следующий вопрос", other: "Другой вопрос", own: "Свой вопрос", set: "Задать", late: "Конверты уже открыты", elsewhere: "Вы ответили на другом телефоне",
-    answered: (n) => `${n}: ответ в конверте`, nudge: (n) => `${n} ждёт вашего ответа`, reveal: "Все конверты открыты ✉️", fresh: "Новый вопрос — отвечайте вслепую", failed: "Не удалось записать — попробуйте ещё раз",
+    answered: "ответ в конверте", nudge: "ждём вашего ответа", reveal: "Все конверты открыты ✉️", fresh: "Новый вопрос — отвечайте вслепую", failed: "Не удалось записать — попробуйте ещё раз",
   },
   en: {
     answer: "Your answer", seal: "Seal it ✉️", sealed: "Your answer is sealed", count: (a, all) => `${a} of ${all} answered`,
     open: "Open them all", waiting: "Opens when everyone has answered", opens: "envelope still closed", remind: "Remind them", reminded: "Reminded",
     next: "Next question", other: "Another question", own: "Your own question", set: "Ask it", late: "The envelopes are already open", elsewhere: "You answered on another phone",
-    answered: (n) => `${n} sealed an answer`, nudge: (n) => `${n} is waiting for your answer`, reveal: "All the envelopes are open ✉️", fresh: "A new question — answer blind", failed: "Couldn't save that — try again",
+    answered: "sealed an answer", nudge: "waiting for your answer", reveal: "All the envelopes are open ✉️", fresh: "A new question — answer blind", failed: "Couldn't save that — try again",
   },
 };
 
@@ -191,7 +191,9 @@ export default function App() {
   useChanged(revealed ? round : 0, (now) => {
     if (now) { sound("win"); haptic("success"); }
   });
-  useChanged(round, () => {
+  // A new round only: one taken back by a refused write keeps what was said.
+  useChanged(round, (now, before) => {
+    if (now < before) return;
     setDraft("");
     setFailed(false);
   });
@@ -215,40 +217,49 @@ export default function App() {
     haptic("medium");
     const others = sealed.filter((id) => id !== me);
     const last = allIn([...sealed, me]);
-    const line = every((w) => (last ? w.reveal : w.answered(first(me))));
+    const line = every((w) => (last ? w.reveal : w.answered));
     try {
       apply({ set: { path: "at", value: now ?? 0 } })?.catch?.(() => {});
       await envelope.seal(text, summary({ line, mention: last ? others : undefined }));
       setFailed(false);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (e?.code !== "full") setFailed(true);
     }
+  };
+
+  // A refused write is said where the round's count is, until the next one.
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
   };
 
   const openAll = () => {
     sound("pick");
     haptic("medium");
-    apply({ set: { path: "reveal", value: round } }, summary({ line: every((w) => w.reveal), mention: sealed.filter((id) => id !== me) }));
+    wrote(apply({ set: { path: "reveal", value: round } }, summary({ line: every((w) => w.reveal), mention: sealed.filter((id) => id !== me) })));
   };
 
   const remind = () => {
     setNudged(round);
     sound("tap");
     haptic("light");
-    apply({ set: { path: "nudged", value: round } }, summary({ line: every((w) => w.nudge(first(me))), mention: silent.map((m) => m.userId) }));
+    // Refused, nobody was reminded: the button comes back.
+    Promise.resolve(wrote(apply({ set: { path: "nudged", value: round } }, summary({ line: every((w) => w.nudge), mention: silent.map((m) => m.userId) })))).catch(() => setNudged(0));
   };
 
   const ask = (q, line) => {
     sound("pop");
     haptic("light");
-    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "q", value: q } }, { del: { path: "reveal" } }] } }, summary({ line }));
+    return wrote(apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "q", value: q } }, { del: { path: "reveal" } }] } }, summary({ line })));
   };
   const next = () => ask((typeof asked === "number" ? asked : round) + 1 + Math.floor(Math.random() * 3), every((w) => w.fresh));
   const askOwn = () => {
     const text = ownQuestion.trim().slice(0, MAX_TEXT);
     if (!text) return;
     setOwnQuestion("");
-    ask(text, text);
+    // Refused, the question is given back to edit and send again.
+    Promise.resolve(ask(text, text)).catch(() => setOwnQuestion(text));
   };
 
   const results = sealed.map((id) => ({ id, text: opened[id] }));
@@ -294,7 +305,7 @@ export default function App() {
                 </div>
               ))}
             </div>}
-            <div className="ba-say">{!iSealed ? w.late : w.count(sealed.length, people.length)}</div>
+            <div className="ba-say">{failed ? w.failed : !iSealed ? w.late : w.count(sealed.length, people.length)}</div>
             <Button onPress={next}>{w.next}</Button>
           </>
         ) : iSealed ? (
@@ -303,7 +314,7 @@ export default function App() {
               {box}
               <div className="ba-mine">{mine === undefined ? w.elsewhere : `${w.sealed}: «${mine}»`}</div>
             </div>
-            <div className="ba-say">{members && sealed.length >= 2 ? w.count(sealed.length, people.length) : w.waiting}</div>
+            <div className="ba-say">{failed ? w.failed : members && sealed.length >= 2 ? w.count(sealed.length, people.length) : w.waiting}</div>
             <div className="ba-row">
               {(sealed.length >= 2 || quiet) && <div style={{ flex: 1, display: "grid" }}><Button onPress={openAll}>{w.open}</Button></div>}
               {silent.length > 0 && <div style={{ flex: 1, display: "grid" }}><Button variant="secondary" disabled={nudged === round || state.nudged === round} onPress={remind}>{nudged === round || state.nudged === round ? w.reminded : w.remind}</Button></div>}

@@ -11,16 +11,19 @@ const STAR = 7; // the goal: from dust, a star of your own
 // is known by its look on the board and by its name to VoiceOver.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Зоряне злиття", mass: "Маса", best: "Рекорд", hint: "Зсувайте однакове — воно зліпиться", play: "Грати", goal: "Мета: запалити зорю", lit: "Зоря горить! Грайте далі", over: "Місця в космосі більше немає", again: "Новий космос",
     bodies: ["пил", "камінь", "супутник", "крижаний світ", "живий світ", "світ із кільцями", "гігант", "зоря", "нова", "галактика"],
     move: { up: "Вгору", down: "Вниз", left: "Ліворуч", right: "Праворуч" }, board: (cells) => `Космос: ${cells}`, none: "порожньо", leader: (n, s) => `Лідер чату: ${n} · ${s}`, ladder: "Від пилу до зорі", record: "Новий рекорд!", gained: (n) => `Маса ${n}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Звёздное слияние", mass: "Масса", best: "Рекорд", hint: "Сдвигайте одинаковое — оно слепится", play: "Играть", goal: "Цель: зажечь звезду", lit: "Звезда горит! Играйте дальше", over: "Места в космосе больше нет", again: "Новый космос",
     bodies: ["пыль", "камень", "спутник", "ледяной мир", "живой мир", "мир с кольцами", "гигант", "звезда", "новая", "галактика"],
     move: { up: "Вверх", down: "Вниз", left: "Влево", right: "Вправо" }, board: (cells) => `Космос: ${cells}`, none: "пусто", leader: (n, s) => `Лидер чата: ${n} · ${s}`, ladder: "От пыли до звезды", record: "Новый рекорд!", gained: (n) => `Масса ${n}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Star merge", mass: "Mass", best: "Best", hint: "Slide alike together and they stick", play: "Play", goal: "Goal: light a star", lit: "The star is lit! Keep going", over: "No room left in space", again: "New space",
     bodies: ["dust", "rock", "moon", "ice world", "living world", "ringed world", "giant", "star", "nova", "galaxy"],
     move: { up: "Up", down: "Down", left: "Left", right: "Right" }, board: (cells) => `Space: ${cells}`, none: "empty", leader: (n, s) => `Chat's best: ${n} · ${s}`, ladder: "From dust to a star", record: "New record!", gained: (n) => `Mass ${n}`,
@@ -152,6 +155,10 @@ const arrive = (el) => {
   if (el) animate(el, [{ transform: "translateY(24px) scale(0.88)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 20 }, fill: "none" });
 };
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const board = useLeaderboard();
@@ -165,6 +172,14 @@ export default function App() {
   const [gone, setGone] = useState([]);
   const [mass, setMass] = useState(0);
   const [over, setOver] = useState(false);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const [lit, setLit] = useState(false);
   const [record, setRecord] = useState(false);
   const space = useRef(null);
@@ -194,14 +209,15 @@ export default function App() {
       setOver(true);
       sound("lose");
       haptic("warning");
-      board.submit(total)?.catch?.(() => {});
+      wrote(board.submit(total));
     }
   };
 
   // Started afresh mid-game, the mass so far still counts.
   const restart = () => {
     const now = game.current;
-    if (!now.over && now.mass > 0) board.submit(now.mass)?.catch?.(() => {});
+    setFailed(false);
+    if (!now.over && now.mass > 0) wrote(board.submit(now.mass));
     setBodies(opening());
     setGone([]);
     setMass(0);
@@ -313,7 +329,7 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0, zIndex: 2, display: "grid", placeItems: "center", background: "rgb(12 10 34 / 0.55)" }}>
                 <div ref={arrive} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: "86%", padding: "14px 16px", borderRadius: 18, background: "rgb(26 22 64 / 0.96)", boxShadow: "0 12px 28px rgb(0 0 0 / 0.45), 0 0 0 2px #a78bfa", textAlign: "center" }}>
                   <Text variant="title" align="center">{w.over}</Text>
-                  <Meta align="center">{record ? w.record : w.gained(mass)}</Meta>
+                  <Meta align="center">{failed ? unsaved(w) : record ? w.record : w.gained(mass)}</Meta>
                   <Button onPress={restart}>{w.again}</Button>
                 </div>
               </div>
@@ -322,12 +338,12 @@ export default function App() {
         </Square>
         <Only in="row">
           <Row between>
-            <Meta truncate>{lit ? w.lit : leader ? w.leader(leader.name.split(" ")[0], leader.best) : w.goal}</Meta>
+            <Meta truncate>{failed ? w.failed : lit ? w.lit : leader ? w.leader(leader.name.split(" ")[0], leader.best) : w.goal}</Meta>
             {!over && <Button onPress={open}>{w.play}</Button>}
           </Row>
         </Only>
         <Only in="expanded">
-          <Meta>{lit ? w.lit : mass ? w.goal : w.hint}</Meta>
+          <Meta>{failed ? w.failed : lit ? w.lit : mass ? w.goal : w.hint}</Meta>
           <div role="img" aria-label={w.ladder} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: 34 }}>
             {BODIES.slice(0, STAR + 1).map((_, level) => (
               <div key={level} style={{ opacity: level <= top ? 1 : 0.35, display: "flex" }}>

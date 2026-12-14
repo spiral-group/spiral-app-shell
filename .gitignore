@@ -16,3 +16,6 @@ ios/.build/
 # CodeGraph index — local to each machine (see ~/Projects/docs/AGENTS.md).
 .codegraph/
 .ruler/
+
+# The web player's staging folder (scripts/build-web-player.mjs).
+.web-player/

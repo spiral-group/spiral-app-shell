@@ -9,19 +9,22 @@ const STAY_MS = 24 * 3600 * 1000; // who sat down today is still by the fire
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Вогнище", dying: "Вогнище догорає", sit: "Сісти біля вогню", stoke: "Підкинути дров",
     around: (names) => `Біля вогню: ${names}`, count: (n) => `Біля вогню: ${n}`, nobody: "Біля вогню поки нікого",
-    sits: (n) => `${n} сідає біля вогнища`, stokes: (n) => `${n} підкидає дров`,
+    sits: "біля вогнища", stokes: "ще дров у вогнище",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Костёр", dying: "Костёр догорает", sit: "Сесть у костра", stoke: "Подбросить дров",
     around: (names) => `У костра: ${names}`, count: (n) => `У костра: ${n}`, nobody: "У костра пока никого",
-    sits: (n) => `${n} садится у костра`, stokes: (n) => `${n} подбрасывает дров`,
+    sits: "у костра", stokes: "ещё дров в костёр",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Campfire", dying: "The fire is dying down", sit: "Sit by the fire", stoke: "Add a log",
     around: (names) => `By the fire: ${names}`, count: (n) => `By the fire: ${n}`, nobody: "Nobody by the fire yet",
-    sits: (n) => `${n} sits by the fire`, stokes: (n) => `${n} adds a log`,
+    sits: "sat down by the fire", stokes: "added a log",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -106,14 +109,21 @@ export default function App() {
   const dying = heat < 0.45;
 
   const [flare, setFlare] = useState(0);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const lastStoke = useRef(-Infinity);
   useChanged(stokedAt, (t) => { setFlare(t); lastStoke.current = performance.now(); });
 
-  const myName = nameOf(me);
   const sit = async () => {
     haptic("light");
     const at = await Spiral.time.now();
-    apply({ set: { path: Spiral.mine("sat"), value: at } }, summary({ line: every((w) => w.sits(myName)) }));
+    wrote(apply({ set: { path: Spiral.mine("sat"), value: at } }, summary({ line: every((w) => w.sits) })));
   };
   // A log already catching needs no other: taps while it flares are not
   // actions, each of which wakes every phone in the room.
@@ -123,7 +133,7 @@ export default function App() {
     sound("pop");
     haptic("medium");
     const at = await Spiral.time.now();
-    apply({ set: { path: "stokedAt", value: at } }, summary({ line: every((w) => w.stokes(myName)) }));
+    wrote(apply({ set: { path: "stokedAt", value: at } }, summary({ line: every((w) => w.stokes) })));
   };
 
   // ---- motion ---------------------------------------------------------------
@@ -222,10 +232,10 @@ export default function App() {
           </svg>
         </div>
         <Only in="expanded">
-          <div className="cf-say">{around.length ? w.around(around.map((id) => nameOf(id).split(" ")[0]).join(", ")) : w.nobody}</div>
+          <div className="cf-say">{failed ? w.failed : around.length ? w.around(around.map((id) => nameOf(id).split(" ")[0]).join(", ")) : w.nobody}</div>
         </Only>
         <div className="cf-foot">
-          <div className="cf-say" style={{ flex: 1, textAlign: "left" }}><Only in="row">{around.length ? w.count(around.length) : w.nobody}</Only></div>
+          <div className="cf-say" style={{ flex: 1, textAlign: "left" }}><Only in="row">{failed ? w.failed : around.length ? w.count(around.length) : w.nobody}</Only></div>
           {sitting ? <Button onPress={stoke}>{w.stoke}</Button> : <Button onPress={sit}>{w.sit}</Button>}
         </div>
       </div>

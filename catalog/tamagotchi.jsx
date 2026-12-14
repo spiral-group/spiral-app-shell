@@ -15,22 +15,25 @@ const plural = (n, one, few, many) => {
 };
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     name: "Пухнастик", egg: "Яйце", hatch: "Висидіти яйце", feed: "Погодувати", play: "Пограти", asleep: "спить",
     age: (d) => (d === 0 ? "перший день" : `${d} ${plural(d, "день", "дні", "днів")}`),
     food: "Ситість", fun: "Настрій", eggHint: "Хтось має його висидіти",
-    hatched: "Вилупився Пухнастик!", feeds: (n) => `${n} годує Пухнастика`, plays: (n) => `${n} грається з Пухнастиком`,
+    hatched: "Вилупився Пухнастик!", feeds: "Пухнастик нагодований", plays: "гра з Пухнастиком",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     name: "Пушистик", egg: "Яйцо", hatch: "Высидеть яйцо", feed: "Покормить", play: "Поиграть", asleep: "спит",
     age: (d) => (d === 0 ? "первый день" : `${d} ${plural(d, "день", "дня", "дней")}`),
     food: "Сытость", fun: "Настроение", eggHint: "Кто-то должен его высидеть",
-    hatched: "Вылупился Пушистик!", feeds: (n) => `${n} кормит Пушистика`, plays: (n) => `${n} играет с Пушистиком`,
+    hatched: "Вылупился Пушистик!", feeds: "Пушистик накормлен", plays: "игра с Пушистиком",
   },
   en: {
+    failed: "Couldn't save that — try again",
     name: "Fluffy", egg: "An egg", hatch: "Hatch the egg", feed: "Feed", play: "Play", asleep: "asleep",
     age: (d) => (d === 0 ? "day one" : `${d} ${d === 1 ? "day" : "days"}`),
     food: "Food", fun: "Fun", eggHint: "Somebody has to hatch it",
-    hatched: "Fluffy hatched!", feeds: (n) => `${n} feeds Fluffy`, plays: (n) => `${n} plays with Fluffy`,
+    hatched: "Fluffy hatched!", feeds: "fed Fluffy", plays: "played with Fluffy",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -153,7 +156,16 @@ const Pet = ({ stage, face }) => (
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60000);
   const sound = useSound();
@@ -193,14 +205,13 @@ export default function App() {
     : food >= 3 && fun >= 3 ? "happy" : "plain";
   const wants = born > 0 && !doing && !night && (food <= 1 ? "food" : fun <= 1 ? "fun" : null);
 
-  const myName = members?.find((m) => m.userId === me)?.displayName ?? me.replace(/^@/, "").split(":")[0];
   const act = async (what) => {
     haptic(what === "hatch" ? "success" : "light");
     sound(what === "hatch" ? "win" : what === "feed" ? "pick" : "pop");
     const at = await Spiral.time.now();
     if (what === "hatch") apply({ setIfAbsent: { path: "born", value: at } }, summary({ line: every((w) => w.hatched) }));
-    if (what === "feed") apply({ batch: { ops: [{ set: { path: "fedAt", value: at } }, { incr: { path: "meals", by: 1 } }] } }, summary({ line: every((w) => w.feeds(myName)) }));
-    if (what === "play") apply({ batch: { ops: [{ set: { path: "playedAt", value: at } }, { incr: { path: "games", by: 1 } }] } }, summary({ line: every((w) => w.plays(myName)) }));
+    if (what === "feed") apply({ batch: { ops: [{ set: { path: "fedAt", value: at } }, { incr: { path: "meals", by: 1 } }] } }, summary({ line: every((w) => w.feeds) }));
+    if (what === "play") apply({ batch: { ops: [{ set: { path: "playedAt", value: at } }, { incr: { path: "games", by: 1 } }] } }, summary({ line: every((w) => w.plays) }));
   };
 
   const title = born ? `${w.name} · ${night && !doing ? w.asleep : w.age(days)}` : w.egg;
@@ -293,7 +304,7 @@ export default function App() {
             </g>
           </svg>
         </div>
-        <div className="tg-say">{born ? `${w.food} ${hearts(food)} · ${w.fun} ${hearts(fun)}` : w.eggHint}</div>
+        <div className="tg-say">{failed ? w.failed : born ? `${w.food} ${hearts(food)} · ${w.fun} ${hearts(fun)}` : w.eggHint}</div>
         <div className="tg-btns">
           {born
             ? <><div><Button onPress={() => act("feed")}>{w.feed}</Button></div><div><Button variant="secondary" onPress={() => act("play")}>{w.play}</Button></div></>

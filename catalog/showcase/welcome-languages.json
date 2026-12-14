@@ -1,0 +1,6 @@
+{
+  "by": {
+    "@alice:example.org": { "hi": true },
+    "@vasylyna:example.org": { "hi": true }
+  }
+}

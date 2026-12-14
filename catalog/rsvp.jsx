@@ -76,19 +76,22 @@ const slavic = (n, one, few, many) => {
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     answer: { yes: "Іду", maybe: "Можливо", no: "Не зможу" }, syncing: "Звіряємо годинник…", today: "Сьогодні!", passed: "Уже минуло",
     in: (n) => `Через ${n} ${slavic(n, "день", "дні", "днів")}`, tomorrow: "Завтра", silent: (n) => `Мовчать: ${n}`, all: "Відповіли всі", remind: "Нагадати", reminded: "Нагадали",
-    line: (who, a, event, n) => `${who}: ${a} · ${event} · ідуть ${n}`, nudge: (who, event) => `${who} питає: ${event} — ви будете?`,
+    line: (a, event, n) => `${a} · ${event} · ідуть ${n}`, nudge: (event) => `${event} — ви будете?`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     answer: { yes: "Иду", maybe: "Возможно", no: "Не смогу" }, syncing: "Сверяем часы…", today: "Сегодня!", passed: "Уже прошло",
     in: (n) => `Через ${n} ${slavic(n, "день", "дня", "дней")}`, tomorrow: "Завтра", silent: (n) => `Молчат: ${n}`, all: "Ответили все", remind: "Напомнить", reminded: "Напомнили",
-    line: (who, a, event, n) => `${who}: ${a} · ${event} · идут ${n}`, nudge: (who, event) => `${who} спрашивает: ${event} — вы будете?`,
+    line: (a, event, n) => `${a} · ${event} · идут ${n}`, nudge: (event) => `${event} — вы будете?`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     answer: { yes: "Going", maybe: "Maybe", no: "Can't" }, syncing: "Checking the clock…", today: "Today!", passed: "Already over",
     in: (n) => `In ${n} ${n === 1 ? "day" : "days"}`, tomorrow: "Tomorrow", silent: (n) => `No answer: ${n}`, all: "Everyone answered", remind: "Remind them", reminded: "Reminded",
-    line: (who, a, event, n) => `${who}: ${a} · ${event} · going ${n}`, nudge: (who, event) => `${who} asks: ${event} — are you coming?`,
+    line: (a, event, n) => `${a} · ${event} · going ${n}`, nudge: (event) => `${event} — are you coming?`,
   },
 };
 
@@ -135,6 +138,14 @@ export default function App() {
   const going = of("yes");
 
   const [nudged, setNudged] = useState(false);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const [popped, setPopped] = useState(null);
   useChanged(own.rsvp ?? "", (now) => setPopped(now || null));
 
@@ -144,10 +155,9 @@ export default function App() {
     haptic(answer === "yes" ? "success" : "light");
     const others = going.filter((r) => r.id !== me).length;
     const n = others + (answer === "yes" ? 1 : 0);
-    const who = nameOf(me).split(" ")[0];
     // `countdownTo` rides with the line: the card counts down by itself while
     // the post is not running (§ 5.79).
-    setOwn("rsvp", answer, summary({ line: every((w, l) => w.line(who, w.answer[answer], said(EVENT.name, l), n)), countdownTo: at }))?.catch?.(() => {});
+    wrote(setOwn("rsvp", answer, summary({ line: every((w, l) => w.line(w.answer[answer], said(EVENT.name, l), n)), countdownTo: at })));
   };
 
   // Whoever has answered may ask the ones who have not: by name, once.
@@ -155,8 +165,8 @@ export default function App() {
     setNudged(true);
     sound("tap");
     haptic("light");
-    const who = nameOf(me).split(" ")[0];
-    apply({ set: { path: "reminded", value: true } }, summary({ line: every((w, l) => w.nudge(who, said(EVENT.name, l))), mention: silent.map((m) => m.userId) }));
+    // Refused, nobody was reminded: the button comes back.
+    Promise.resolve(wrote(apply({ set: { path: "reminded", value: true } }, summary({ line: every((w, l) => w.nudge(said(EVENT.name, l))), mention: silent.map((m) => m.userId) })))).catch(() => setNudged(false));
   };
 
   // Everyone has answered while the post is open: a little confetti.
@@ -226,7 +236,7 @@ export default function App() {
           </Fill>
         </Only>
         <Row between align="center" className="rv-foot">
-          <Meta truncate>{!members ? "" : silent.length ? w.silent(silent.length) : w.all}</Meta>
+          <Meta truncate>{failed ? w.failed : !members ? "" : silent.length ? w.silent(silent.length) : w.all}</Meta>
           {own.rsvp && silent.length > 0 && !over && (
             <Button variant="secondary" disabled={nudged} onPress={remind}>{nudged ? w.reminded : w.remind}</Button>
           )}

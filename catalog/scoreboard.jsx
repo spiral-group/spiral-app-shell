@@ -16,6 +16,7 @@ const slavic = (n, one, few, many) => {
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Рахунок гри",
     loading: "Завантаження гравців…",
     leader: "Лідер", plus: (n) => `Додати очко: ${n}`, minus: (n) => `Відняти очко: ${n}`, has: (name, n) => `${name}: ${n} ${slavic(n, "бал", "бали", "балів")}`,
@@ -24,6 +25,7 @@ const WORDS = {
     fresh: "Гра щойно почалася",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Счёт игры",
     loading: "Загрузка игроков…",
     leader: "Лидер", plus: (n) => `Добавить очко: ${n}`, minus: (n) => `Убрать очко: ${n}`, has: (name, n) => `${name}: ${n} ${slavic(n, "очко", "очка", "очков")}`,
@@ -32,6 +34,7 @@ const WORDS = {
     fresh: "Игра только началась",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Scoreboard",
     loading: "Loading players…",
     leader: "Leader", plus: (n) => `Add a point: ${n}`, minus: (n) => `Take a point: ${n}`, has: (name, n) => `${name}: ${n} ${n === 1 ? "point" : "points"}`,
@@ -155,6 +158,14 @@ export default function App() {
   const maxScore = scoreList.length > 0 ? Math.max(...scoreList) : 0;
   const hasLeader = maxScore > 0;
   const leaders = people.filter((p) => hasLeader && scoreOf(p.userId) === maxScore);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
 
   const updateScore = (p, delta) => {
     if (delta === 0) return;
@@ -164,10 +175,10 @@ export default function App() {
     const diff = next - scoreOf(p.userId);
     if (diff === 0) return;
 
-    apply(
+    wrote(apply(
       { incr: { path: ["scores", p.userId], by: diff } },
-      summary({ line: `${p.displayName}: ${next}` })
-    );
+      summary({ line: p.userId === Spiral.viewer ? String(next) : `${p.displayName}: ${next}` })
+    ));
   };
 
   const line = (p, i) => {
@@ -190,7 +201,7 @@ export default function App() {
           )}
         </div>
         <div className="sb-say">
-          {!hasLeader ? w.fresh : leaders.length === 1 ? w.leader1(leaders[0].displayName.split(" ")[0], maxScore) : w.leads(maxScore)}
+          {failed ? w.failed : !hasLeader ? w.fresh : leaders.length === 1 ? w.leader1(leaders[0].displayName.split(" ")[0], maxScore) : w.leads(maxScore)}
         </div>
       </div>
     </Scene>

@@ -15,6 +15,7 @@ iframe and cannot see it.
 
 import { ABANDONED, AppRuntime } from "./runtime";
 import type { SpiralMethod, SpiralPush } from "./protocol";
+import { installHostChannel } from "./host-channel";
 import { createTransport } from "./transport";
 
 interface MountRequest {
@@ -24,6 +25,19 @@ interface MountRequest {
   readonly runtimeVersion: string;
   readonly viewerId: string;
   readonly language?: string;
+  /**
+   * The phone's text size over its default, from a host whose engine can't
+   * tell the frame (Android: Blink has no `-apple-system-body`). Optional: a
+   * host that leaves it out lets the frame read the system's body style.
+   */
+  readonly textScale?: number;
+  /**
+   * The post's title, which names this document while the post is mounted: a
+   * screen reader reads the document's title as the web view's root, and
+   * without it every post was read as the shell. Optional: a host that sends
+   * none, or a post without one, leaves the document unnamed.
+   */
+  readonly title?: string;
 }
 
 interface ShellApi {
@@ -37,7 +51,10 @@ interface ShellApi {
   mount(request: MountRequest): Promise<void>;
   /** Destroy the current app; the shell stays warm for the next one. */
   unmount(): void;
-  /** Deliver an unsolicited message (state changed, teardown warning). */
+  /**
+   * Deliver an unsolicited message (state changed, teardown warning) to the
+   * app. A kind the app does not know is ignored there (forward tolerance).
+   */
   push(message: SpiralPush): void;
   /** Diagnostics for the spike host. */
   status(): { mounted: boolean; instanceId: string | null };
@@ -73,10 +90,33 @@ const reportError = (message: string): void => {
   console.error("[spiral-shell]", message);
 };
 
+/** The most of a post's title the document carries, in code points. */
+const MAX_TITLE_CODE_POINTS = 200;
+
+/**
+ * Name the document after the mounted post, or nothing. Never the shell's own
+ * name: a screen reader would read it as the post's (1.0.4, TalkBack).
+ *
+ * Capped at `MAX_TITLE_CODE_POINTS`, counted by code points so a surrogate
+ * pair is never split; a screen reader reads a root's name, not a page.
+ */
+const nameDocument = (title: unknown): void => {
+  let name = "";
+  if (typeof title === "string") {
+    let count = 0;
+    for (const codePoint of title) {
+      if (count++ === MAX_TITLE_CODE_POINTS) break;
+      name += codePoint;
+    }
+  }
+  document.title = name;
+};
+
 const unmount = (): void => {
   current?.destroy();
   current = undefined;
   currentInstanceId = null;
+  nameDocument(undefined);
 };
 
 const shell: ShellApi = {
@@ -84,6 +124,7 @@ const shell: ShellApi = {
     const mine = ++generation;
     unmount();
     currentInstanceId = request.instanceId;
+    nameDocument(request.title);
     const runtime = AppRuntime.start({
       instanceId: request.instanceId,
       documentUrl: request.documentUrl,
@@ -91,6 +132,7 @@ const shell: ShellApi = {
       runtimeVersion: request.runtimeVersion,
       viewerId: request.viewerId,
       ...(request.language ? { language: request.language } : {}),
+      ...(typeof request.textScale === "number" ? { textScale: request.textScale } : {}),
       transport,
       container: container(),
       onError: reportError,
@@ -134,6 +176,14 @@ declare global {
 }
 
 globalThis.__spiralShell = shell;
+
+// Nothing is mounted yet, so the document has no name (shell.html has none
+// either; this holds for a document that came with one).
+nameDocument(undefined);
+
+// A host without `callAsyncJavaScript` (Android) drives the shell through
+// its relay instead; inert where nobody dispatches a call (host-channel.ts).
+installHostChannel(() => shell);
 
 // Tell the host the shell is warm and can accept a mount. The pool waits for
 // this before handing the WebView to a post.

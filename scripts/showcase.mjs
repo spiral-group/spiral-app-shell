@@ -15,6 +15,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LANGUAGES = ["uk", "ru", "en"];
 
 /**
+ * The pack's clock for its stills: one fixed instant, not the moment it runs
+ * (Phase 2b, 2026-11-14). A still's showcase state is read at it, and the
+ * still's page stands still at it (`ruler.mjs`), so «5 min ago», a countdown
+ * and a day's word read the same in every pack, and a repack redraws only
+ * the stills of templates that changed. Relative times stay right because the
+ * state and the page share it; a date a still shows is this day's. Moving it
+ * redraws every still that shows a time, on purpose, in one pack.
+ */
+export const STILL_CLOCK = Date.parse("2026-11-20T12:00:00+02:00");
+
+/**
  * Where a template's still starts (question 412), in `language`: the
  * showcase file's state, or that language's when the file is `{uk, ru, en}`,
  * with the clock read in (`clocked`). `undefined` for the empty start, which
@@ -27,7 +38,7 @@ export const showcaseFor = (id, language, now) => {
   const keys = Object.keys(raw);
   const byLanguage = keys.length > 0 && keys.every((k) => LANGUAGES.includes(k));
   // A per-language file names every language: a missing one would draw that
-  // language's still from the empty start without a word (Fable review, L6).
+  // language's still from the empty start without a word (review, L6).
   if (byLanguage && !LANGUAGES.every((l) => l in raw)) {
     throw new Error(`catalog/showcase/${id}.json is per-language but lacks ${LANGUAGES.filter((l) => !(l in raw)).join(", ")}`);
   }

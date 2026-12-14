@@ -24,19 +24,22 @@ const ROW_DAYS = 4; // what the chat's row has room for; the full view shows the
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     syncing: "Звіряємо годинник…", hint: "Торкніться часу, коли вам зручно", best: (d, n, all) => `Найкраще: ${d} · ${n} з ${all}`, allDays: "Усі дні", bestTimes: "Найкращий час",
     cell: (d, n, mine) => `${d}: вільні ${n}${mine ? ", і ви" : ""}`, silent: (n) => `Ще не відмітились: ${n}`, remind: "Нагадати", reminded: "Нагадали",
-    marked: (who) => `${who} відмітив свій час`, nudge: (who) => `${who} чекає, коли ви відмітите свій час`, all: (d) => `Усім зручно: ${d} 🎉`,
+    marked: "час відмічено", nudge: "відмітьте свій час, будь ласка", all: (d) => `Усім зручно: ${d} 🎉`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     syncing: "Сверяем часы…", hint: "Коснитесь времени, когда вам удобно", best: (d, n, all) => `Лучше всего: ${d} · ${n} из ${all}`, allDays: "Все дни", bestTimes: "Лучшее время",
     cell: (d, n, mine) => `${d}: свободны ${n}${mine ? ", и вы" : ""}`, silent: (n) => `Ещё не отметились: ${n}`, remind: "Напомнить", reminded: "Напомнили",
-    marked: (who) => `${who} отметил своё время`, nudge: (who) => `${who} ждёт, когда вы отметите своё время`, all: (d) => `Всем удобно: ${d} 🎉`,
+    marked: "время отмечено", nudge: "отметьте своё время, пожалуйста", all: (d) => `Всем удобно: ${d} 🎉`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     syncing: "Checking the clock…", hint: "Tap the times that suit you", best: (d, n, all) => `Best so far: ${d} · ${n} of ${all}`, allDays: "All days", bestTimes: "Best times",
     cell: (d, n, mine) => `${d}: ${n} free${mine ? ", you too" : ""}`, silent: (n) => `Not marked yet: ${n}`, remind: "Remind them", reminded: "Reminded",
-    marked: (who) => `${who} marked their times`, nudge: (who) => `${who} is waiting for your times`, all: (d) => `Everyone can make ${d} 🎉`,
+    marked: "marked free times", nudge: "please mark your times", all: (d) => `Everyone can make ${d} 🎉`,
   },
 };
 
@@ -91,6 +94,14 @@ export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const [own, setOwn] = useOwnState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const members = useRoomMembers();
   const now = useNow(3600000);
   const expand = useExpand();
@@ -141,15 +152,14 @@ export default function App() {
     const next = mine.includes(k) ? mine.filter((x) => x !== k) : [...mine, k];
     sound("tap");
     haptic("light");
-    const who = nameOf(me).split(" ")[0];
     // The card hears of a person once, not of every cell they touch; and of
     // the moment a time suits the whole room.
     const cell = cells.find((c) => c.k === k);
     const all = cell && !mine.includes(k) && people.length > 1 && whoFree(k).length + 1 >= people.length;
     const said_ = all ? summary({ line: every((w, l) => w.all(nameOfCell(cell.day, cell.slot, l))) })
       : Array.isArray(own.free) ? undefined
-      : summary({ line: every((w) => w.marked(who)) });
-    setOwn("free", next, said_)?.catch?.(() => {});
+      : summary({ line: every((w) => w.marked) });
+    wrote(setOwn("free", next, said_));
   };
 
   const [nudged, setNudged] = useState(false);
@@ -157,8 +167,8 @@ export default function App() {
     setNudged(true);
     sound("tap");
     haptic("light");
-    const who = nameOf(me).split(" ")[0];
-    apply({ set: { path: "reminded", value: true } }, summary({ line: every((w) => w.nudge(who)), mention: silent.map((m) => m.userId) }));
+    // Refused, nobody was reminded: the button comes back.
+    Promise.resolve(wrote(apply({ set: { path: "reminded", value: true } }, summary({ line: every((w) => w.nudge), mention: silent.map((m) => m.userId) })))).catch(() => setNudged(false));
   };
 
   // The heat: a sunrise, from pale peach where one person is free to coral
@@ -213,7 +223,7 @@ export default function App() {
             ))}
           </div>
         )}
-        <div className={`wm-best${best ? " has" : ""}`}>{best ? w.best(nameOfCell(best.day, best.slot), best.n, total) : w.hint}</div>
+        <div className={`wm-best${best && !failed ? " has" : ""}`}>{failed ? w.failed : best ? w.best(nameOfCell(best.day, best.slot), best.n, total) : w.hint}</div>
         <Only in="row">
           <Row between align="center" className="wm-foot">
             <Meta truncate>{silent.length ? w.silent(silent.length) : ""}</Meta>

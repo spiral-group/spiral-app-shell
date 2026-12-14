@@ -2,8 +2,8 @@
   "version": 1,
   "runtime": "1",
   "new": [
-    "snowman",
     "fishing",
+    "snowman",
     "backgammon",
     "truth-dare"
   ],
@@ -101,6 +101,20 @@
       "titles": {
         "ru": "Поздравить",
         "en": "Celebrate"
+      }
+    },
+    {
+      "id": "welcome",
+      "title": "Привіт у Spiral",
+      "items": [
+        "welcome-languages",
+        "welcome-spark",
+        "welcome-tour",
+        "welcome-high-five"
+      ],
+      "titles": {
+        "ru": "Привет в Spiral",
+        "en": "Welcome to Spiral"
       }
     },
     {
@@ -1097,6 +1111,79 @@
         "uk": "На яку тему вікторина? Питання я напишу сам.",
         "ru": "На какую тему викторина? Вопросы я напишу сам.",
         "en": "What should the quiz be about? I'll write the questions myself."
+      }
+    },
+    {
+      "id": "welcome-spark",
+      "title": "Привіт від Spark",
+      "description": "Spark вітає друга в Spiral і махає у відповідь на кожен дотик",
+      "aspect": "1:1",
+      "source": "welcome-spark.jsx",
+      "players": "2+",
+      "traits": [
+        "shown"
+      ],
+      "titles": {
+        "ru": "Привет от Spark",
+        "en": "Hi from Spark"
+      },
+      "descriptions": {
+        "ru": "Spark приветствует друга в Spiral и машет в ответ на каждое касание",
+        "en": "Spark welcomes a friend to Spiral and waves back at every tap"
+      }
+    },
+    {
+      "id": "welcome-tour",
+      "title": "Тур по Spiral",
+      "description": "Шість слайдів зі Spark: що вміє Spiral — від шифрування до ігор у чаті",
+      "aspect": "1:1",
+      "source": "welcome-tour.jsx",
+      "players": "1",
+      "traits": [],
+      "titles": {
+        "ru": "Тур по Spiral",
+        "en": "Spiral tour"
+      },
+      "descriptions": {
+        "ru": "Шесть слайдов со Spark: что умеет Spiral — от шифрования до игр в чате",
+        "en": "Six slides with Spark: what Spiral can do, from encryption to games in the chat"
+      }
+    },
+    {
+      "id": "welcome-high-five",
+      "title": "Дай п'ять у Spiral",
+      "description": "Один дає п'ять, друг відповідає — і обидва Spark плескають долонями на обох телефонах",
+      "aspect": "4:3",
+      "source": "welcome-high-five.jsx",
+      "players": "2",
+      "traits": [
+        "live",
+        "names"
+      ],
+      "titles": {
+        "ru": "Дай пять в Spiral",
+        "en": "Spiral high five"
+      },
+      "descriptions": {
+        "ru": "Один даёт пять, друг отвечает — и оба Spark хлопают ладонями на обоих телефонах",
+        "en": "One offers a high five, a friend answers, and both Sparks clap hands on each phone"
+      }
+    },
+    {
+      "id": "welcome-languages",
+      "title": "Привіт усіма мовами",
+      "description": "Spark вітається десятьма мовами, а наприкінці — вашою, на ім'я",
+      "aspect": "1:1",
+      "source": "welcome-languages.jsx",
+      "players": "2+",
+      "traits": [],
+      "titles": {
+        "ru": "Привет на всех языках",
+        "en": "Hello in every language"
+      },
+      "descriptions": {
+        "ru": "Spark здоровается на десяти языках, а в конце — на вашем, по имени",
+        "en": "Spark says hello in ten languages, then in yours, by name"
       }
     }
   ]

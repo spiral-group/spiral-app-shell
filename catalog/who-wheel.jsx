@@ -17,6 +17,7 @@ const slavic = (n, one, few, many) => {
 // reads one post, each member in their own app language.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Хто сьогодні?",
     round: (n) => `Раунд #${n}`,
     picked: "вибір колеса",
@@ -28,8 +29,10 @@ const WORDS = {
     someone: "Учасник",
     wheel: "Колесо з іменами",
     line: (name) => `Колесо обрало: ${name} 🎯`,
+    back: "Колесо обрало того, хто крутив 🎯",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Кто сегодня?",
     round: (n) => `Раунд #${n}`,
     picked: "выбор колеса",
@@ -41,8 +44,10 @@ const WORDS = {
     someone: "Участник",
     wheel: "Колесо с именами",
     line: (name) => `Колесо выбрало: ${name} 🎯`,
+    back: "Колесо выбрало того, кто крутил 🎯",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Who's it today?",
     round: (n) => `Round #${n}`,
     picked: "picked by the wheel",
@@ -54,6 +59,7 @@ const WORDS = {
     someone: "Someone",
     wheel: "A wheel of names",
     line: (name) => `The wheel picked ${name} 🎯`,
+    back: "The wheel picked its spinner 🎯",
   },
 };
 
@@ -143,6 +149,17 @@ export default function App() {
   // The name on the pill: the one the wheel LANDED on, not the one the
   // state already holds while it is still turning.
   const [shown, setShown] = useState(null);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // The room's result as it stands now, for a spin whose write was taken back.
+  const live = useRef(null);
+  live.current = { spins, home, hasResult, currentName };
 
   const place = (deg) => {
     angle.current = deg;
@@ -191,6 +208,7 @@ export default function App() {
     const to = from + 360 * turns + delta;
     const duration = Math.round(3000 + turns * 280);
     const name = currentName;
+    const target = spins;
     angle.current = to;
     // The pointer clicks on every slice edge it passes.
     const phaseAt = (((from + seg / 2) % seg) + seg) % seg;
@@ -207,6 +225,18 @@ export default function App() {
     animate(wheel.current, [{ transform: `rotate(${from}deg)` }, { transform: `rotate(${to}deg)` }], { duration, easing: EASE.spin }).then(() => {
       busy.current = false;
       place(to);
+      // The spin was refused while the wheel turned: it goes back to what
+      // the room holds, with no winner nobody kept.
+      if (live.current.spins < target) {
+        const now = live.current;
+        spunHere.current = false;
+        place(now.home);
+        if (dim.current) dim.current.style.opacity = now.hasResult ? "1" : "0";
+        if (pill.current) pill.current.style.opacity = now.hasResult ? "1" : "0";
+        setShown(now.hasResult ? now.currentName : null);
+        setPhase(now.hasResult ? "landed" : "rest");
+        return;
+      }
       setShown(name);
       setPhase("landed");
       sound("win");
@@ -241,10 +271,15 @@ export default function App() {
     haptic("medium");
     // What is shared is WHO it landed on, and each phone finds them on its
     // own wheel (§ 5.79).
-    apply(
+    Promise.resolve(wrote(apply(
       { batch: { ops: [{ set: { path: "chosen", value: { userId: lucky.userId, name } } }, { incr: { path: "spins", by: 1 } }] } },
-      summary({ line: every((w) => w.line(name)) }),
-    );
+      summary({ line: every((w) => (lucky.userId === Spiral.viewer ? w.back : w.line(name))) }),
+    ))).catch(() => {
+      // Refused before the wheel could turn: the button comes back.
+      if (busy.current) return;
+      spunHere.current = false;
+      setPhase(live.current.hasResult ? "landed" : "rest");
+    });
   };
 
   const spinning = phase === "spinning";
@@ -306,7 +341,7 @@ export default function App() {
             {spinning ? w.spinning : spins > 0 ? w.again : w.spin}
           </Button>
           <div className="ww-note">
-            {!members ? w.loading : landed ? <span><b>{shown}</b> · {w.picked}</span> : w.members(people.length)}
+            {failed ? w.failed : !members ? w.loading : landed ? <span><b>{shown}</b> · {w.picked}</span> : w.members(people.length)}
           </div>
         </div>
       </Stack>

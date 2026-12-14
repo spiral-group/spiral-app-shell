@@ -29,16 +29,19 @@ const pickFish = () => {
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Рибалка", none: "рекорду ще немає", ready: "Торкніться — закинути", wait: "Чекаємо…", bite: "Клює! Торкніться!", reel: "Швидко торкайтеся!", soon: "Зарано — риба втекла", missed: "Проґавили", lost: "Зірвалась!", again: "Торкніться — ще раз", next: "Торкніться — ще закид",
     catch: "Улов", over: (s) => `Улов: ${s}`, kg: (g) => `${(g / 1000).toFixed(2)} кг`, got: (n, s) => `${n} · ${s}`, casts: (n) => `Закидів лишилось: ${n}`, lake: "Озеро", best: (b) => `ваш рекорд ${b}`, record: "Новий рекорд!", empty: "без улову", hint: "Чекайте, поки поплавок пірне",
     fish: ["Старий чобіт", "Карась", "Окунь", "Плітка", "Лящ", "Щука", "Короп", "Сом"],
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Рыбалка", none: "рекорда ещё нет", ready: "Коснитесь — забросить", wait: "Ждём…", bite: "Клюёт! Коснитесь!", reel: "Быстро касайтесь!", soon: "Рано — рыба ушла", missed: "Прозевали", lost: "Сорвалась!", again: "Коснитесь — ещё раз", next: "Коснитесь — ещё заброс",
     catch: "Улов", over: (s) => `Улов: ${s}`, kg: (g) => `${(g / 1000).toFixed(2)} кг`, got: (n, s) => `${n} · ${s}`, casts: (n) => `Забросов осталось: ${n}`, lake: "Озеро", best: (b) => `ваш рекорд ${b}`, record: "Новый рекорд!", empty: "без улова", hint: "Ждите, пока поплавок нырнёт",
     fish: ["Старый сапог", "Карась", "Окунь", "Плотва", "Лещ", "Щука", "Карп", "Сом"],
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Fishing", none: "no record yet", ready: "Tap to cast", wait: "Waiting…", bite: "A bite! Tap!", reel: "Tap fast!", soon: "Too soon, it swam off", missed: "You missed it", lost: "It got away!", again: "Tap to go again", next: "Tap to cast again",
     catch: "Catch", over: (s) => `Catch: ${s}`, kg: (g) => `${(g / 1000).toFixed(2)} kg`, got: (n, s) => `${n} · ${s}`, casts: (n) => `Casts left: ${n}`, lake: "The lake", best: (b) => `your best ${b}`, record: "New record!", empty: "nothing", hint: "Wait for the float to dip",
     fish: ["Old boot", "Crucian", "Perch", "Roach", "Bream", "Pike", "Carp", "Catfish"],
@@ -186,6 +189,10 @@ const arrive = (el) => {
   if (el) animate(el, [{ transform: "translateY(26px) scale(0.86)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 20 }, fill: "none" });
 };
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const kilos = (g, l) => (WORDS[l] ?? WORDS.en).kg(g);
@@ -201,6 +208,16 @@ export default function App() {
   const bg = useRef(null);
   const game = useRef(fresh());
   const [view, setView] = useState({ mode: "ready", cast: 0, total: 0, say: "", log: [], record: false });
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new game starts with a clean card.
+  useEffect(() => { if (failed && view.mode !== "over") setFailed(false); }, [view.mode]);
   const [resting, setResting] = useState(false);
   const show = (g, say = "", record = false) => setView({ mode: g.mode, cast: g.cast, total: g.total, say, log: g.log, record });
   useEffect(() => {
@@ -219,7 +236,7 @@ export default function App() {
     g.mode = g.cast >= CASTS ? "over" : "show";
     const mine = board.mine?.best;
     show(g, say, g.mode === "over" && g.total > 0 && (mine === undefined || g.total > mine));
-    if (g.mode === "over" && g.total > 0) board.submit(g.total);
+    if (g.mode === "over" && g.total > 0) wrote(board.submit(g.total));
   };
 
   useFrame(({ dt }) => {
@@ -489,9 +506,9 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "end center", paddingBottom: 10, pointerEvents: "none" }}>
                 <div ref={arrive} style={{ minWidth: "56%", maxWidth: "88%", padding: "12px 16px", borderRadius: 18, background: "rgb(255 250 240 / 0.96)", color: "#1d1b3a", textAlign: "center", boxShadow: "0 10px 26px rgb(10 10 40 / 0.4), 0 0 0 3px #ef3b3b" }}>
                   <div style={{ fontWeight: 900, fontSize: "clamp(17px, 7cqmin, 28px)", lineHeight: 1.15 }}>{w.over(w.kg(view.total))}</div>
-                  {(view.record || mine) && (
-                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: view.record ? "#c2410c" : "#4b4a7a" }}>
-                      {view.record ? w.record : w.best(w.kg(mine))}
+                  {(failed || view.record || mine) && (
+                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: view.record && !failed ? "#c2410c" : "#4b4a7a" }}>
+                      {failed ? unsaved(w) : view.record ? w.record : w.best(w.kg(mine))}
                     </div>
                   )}
                 </div>

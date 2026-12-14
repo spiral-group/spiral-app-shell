@@ -17,6 +17,9 @@ through an array, `setIfAbsent` over null. Those are where two independent
 implementations drift.
 */
 
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { applyOperation, coalesce, decodeFloats, encodeFloats, mine, normaliseOperation, ownerOf, type SpiralOp, type SpiralState } from "./operations";
@@ -358,6 +361,17 @@ describe("coalesce", () => {
     const ops = [{ incr: { path: "a", by: 1 } }, { incr: { path: "b", by: 1 } }];
     expect(coalesce(ops)).toEqual(ops);
   });
+
+  // The number rule (W9 § 6.8): an incr's `by` travels as a number or not at
+  // all, so two deltas whose sum is past ±(2^53−1) stay two operations.
+  it("keeps two increments apart when their sum is not a safe integer", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const up = [{ incr: { path: "n", by: max } }, { incr: { path: "n", by: 1 } }];
+    expect(coalesce(up)).toEqual(up);
+    const down = [{ incr: { path: "n", by: -max } }, { incr: { path: "n", by: -max } }];
+    expect(coalesce(down)).toEqual(down);
+    expect(coalesce([{ incr: { path: "n", by: max - 1 } }, { incr: { path: "n", by: 1 } }])).toEqual([{ incr: { path: "n", by: max } }]);
+  });
 });
 
 describe("several operations in one object", () => {
@@ -419,10 +433,71 @@ describe("a Matrix event cannot carry a fraction", () => {
     expect(decodeFloats({ a: "plain", b: null, c: 7 })).toEqual({ a: "plain", b: null, c: 7 });
   });
 
+  // The number rule (W9 § 6.8): a reader takes an action holding any number
+  // that is not an integer within ±(2^53−1) as no action. Everything else
+  // travels tagged and comes back the same double.
+  it("sends only integers within ±(2^53−1) as numbers, and the rest come back the same", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    for (const n of [1.0, 1e3, max, -max, 0]) expect(encodeFloats(n)).toBe(n);
+    for (const n of [2 ** 53, -(2 ** 53), 2 ** 53 + 2, 1e300, -1e300, 0.1, -2.5, Number.MIN_VALUE]) {
+      const wire = encodeFloats(n) as unknown;
+      expect(typeof wire).toBe("string");
+      expect(Object.is(decodeFloats(wire), n)).toBe(true);
+    }
+  });
+
+  it("sends -0 as 0, a number every reader takes", () => {
+    const wire = encodeFloats({ set: { path: "x", value: -0 } });
+    expect(Object.is(wire.set.value, 0)).toBe(true);
+    expect(JSON.stringify(wire)).toBe('{"set":{"path":"x","value":0}}');
+  });
+
+  it("encodes every number in a batch: values, items, deltas", () => {
+    const op = {
+      batch: {
+        ops: [
+          { set: { path: "a", value: { big: 1e300, ok: 7 } } },
+          { listAppend: { path: "l", item: { id: "x", at: 2 ** 60 } } },
+          { incr: { path: "n", by: 3 } },
+        ],
+      },
+    };
+    const wire = encodeFloats(op);
+    const numbers: number[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === "number") numbers.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk(wire);
+    expect(numbers).toEqual([7, 3]);
+    expect(decodeFloats(wire)).toEqual(op);
+  });
+
   it("keeps a drawing's coordinates to the pixel", () => {
     // The failure this replaces: rounding turned every 0…1 coordinate into
     // 0 or 1, and the drawing came out as lines along the canvas edges.
     const points = [[0.0123, 0.9876], [0.5001, 0.4999]];
     expect(decodeFloats(encodeFloats(points))).toEqual(points);
   });
+});
+
+/*
+The shared fold's own vectors (docs `DESIGNS/android/W9-state-fold-vectors.json`,
+the `operation` set): what iOS and Android fold from each operation, on the
+state as it travels. The optimistic fold runs on that same wire state
+(`SharedState.refold`), so it must give the same answer — the tagged-text
+cases above included. Read from the sibling docs checkout when there is one.
+*/
+const VECTORS = resolve(__dirname, "../../../../../docs/DESIGNS/android/W9-state-fold-vectors.json");
+
+describe.skipIf(!existsSync(VECTORS))("the shared fold's operation vectors", () => {
+  const vectors = existsSync(VECTORS)
+    ? (JSON.parse(readFileSync(VECTORS, "utf8")) as { operation: { name: string; op: SpiralOp; state: SpiralState; expect: { parses: boolean; state: SpiralState } }[] }).operation
+    : [];
+  for (const vector of vectors.filter((v) => v.expect.parses)) {
+    it(vector.name, () => {
+      expect(applyOperation(vector.state, encodeFloats(vector.op))).toEqual(vector.expect.state);
+    });
+  }
 });

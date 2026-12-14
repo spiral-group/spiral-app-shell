@@ -13,25 +13,28 @@ const plural = (n, one, few, many) => {
 };
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Акваріум", hungry: "Рибки голодні", add: "Запустити рибку", feed: "Погодувати", change: "Інша рибка",
     fish: (n) => `${n} ${plural(n, "рибка", "рибки", "рибок")}`, empty: "У кожного своя рибка",
     fed: (a) => `годували ${a}`, never: "ще не годували", whose: "Чиї рибки",
     ago: (m) => (m < 1 ? "щойно" : m < 60 ? `${m} хв тому` : m < 1440 ? `${Math.floor(m / 60)} год тому` : `${Math.floor(m / 1440)} дн тому`),
-    adds: (n) => `${n} запускає рибку`, feeds: (n) => `${n} годує рибок`,
+    adds: "нова рибка в акваріумі", feeds: "рибки нагодовані",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Аквариум", hungry: "Рыбки голодные", add: "Запустить рыбку", feed: "Покормить", change: "Другая рыбка",
     fish: (n) => `${n} ${plural(n, "рыбка", "рыбки", "рыбок")}`, empty: "У каждого своя рыбка",
     fed: (a) => `кормили ${a}`, never: "ещё не кормили", whose: "Чьи рыбки",
     ago: (m) => (m < 1 ? "только что" : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.floor(m / 60)} ч назад` : `${Math.floor(m / 1440)} дн назад`),
-    adds: (n) => `${n} запускает рыбку`, feeds: (n) => `${n} кормит рыбок`,
+    adds: "новая рыбка в аквариуме", feeds: "рыбки накормлены",
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Aquarium", hungry: "The fish are hungry", add: "Add a fish", feed: "Feed", change: "Another fish",
     fish: (n) => `${n} fish`, empty: "Everyone gets a fish",
     fed: (a) => `fed ${a}`, never: "not fed yet", whose: "Whose fish",
     ago: (m) => (m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`),
-    adds: (n) => `${n} adds a fish`, feeds: (n) => `${n} feeds the fish`,
+    adds: "added a fish", feeds: "fed the fish",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -471,7 +474,16 @@ const CSS = `
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(1000);
   const sound = useSound();
@@ -503,20 +515,20 @@ export default function App() {
   useChanged(Number(state.fedAt) || 0, () => { lastFeed.current = performance.now(); });
 
   // The host's clock, not this phone's: a feed is «3 h ago» on every phone.
-  const myName = nameOf(me);
   // One tap, one action: the clock is asked first, and a second tap while
   // it answers wrote the fish twice.
   const busy = useRef(false);
   const once = (act) => async () => {
     if (busy.current) return;
     busy.current = true;
-    try { await act(); } finally { busy.current = false; }
+    // A refused write is said by the status line; nothing else to do.
+    try { await act(); } catch { /* said */ } finally { busy.current = false; }
   };
   const add = once(async () => {
     sound("pop");
     haptic("medium");
     const at = await Spiral.time.now();
-    await apply({ set: { path: Spiral.mine("fish"), value: { kind: 0, at } } }, summary({ line: every((w) => w.adds(myName)) }));
+    await apply({ set: { path: Spiral.mine("fish"), value: { kind: 0, at } } }, summary({ line: every((w) => w.adds) }));
   });
   const change = () => {
     if (!myFish) return;
@@ -532,7 +544,7 @@ export default function App() {
     sound("pick");
     haptic("light");
     const at = await Spiral.time.now();
-    await apply({ set: { path: "fedAt", value: at } }, summary({ line: every((w) => w.feeds(myName)) }));
+    await apply({ set: { path: "fedAt", value: at } }, summary({ line: every((w) => w.feeds) }));
   });
 
   const minutes = now !== undefined && Number(state.fedAt) > 0 ? Math.max(0, Math.floor((now - fedAt) / 60000)) : null;
@@ -709,7 +721,7 @@ export default function App() {
         {/* Anyone feeds (the catalogue says so); someone without a fish may
             add one too. */}
         <div className="aq-foot">
-          <div className="aq-say">{status}</div>
+          <div className="aq-say">{failed ? w.failed : status}</div>
           <div className="aq-btns" onPointerUp={letGo}>
             {!myFish && <Button variant={owned.length ? "secondary" : "primary"} onPress={add}>{w.add}</Button>}
             {owned.length > 0 && <Button onPress={feed}>{w.feed}</Button>}

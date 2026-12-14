@@ -23,7 +23,18 @@ export class PrivateStore {
   private writing: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly call: (method: SpiralMethod, args?: unknown) => Promise<unknown>) {}
+  /**
+   * @param opening what the handshake carried, `{ state }` exactly as
+   *   `state.private.read` answers it (`SpiralInit.privateState`): the
+   *   first reader then has it at once, and a sealed move is on screen from
+   *   the post's first frame. Anything else is ignored, and read as before.
+   */
+  constructor(
+    private readonly call: (method: SpiralMethod, args?: unknown) => Promise<unknown>,
+    opening?: unknown,
+  ) {
+    if (isObject(opening) && isObject(opening["state"])) this.value = opening["state"];
+  }
 
   /** What this phone keeps for the post; undefined until the host has answered. */
   snapshot(): SpiralPrivate | undefined {

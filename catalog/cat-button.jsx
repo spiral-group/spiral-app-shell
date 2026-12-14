@@ -11,19 +11,22 @@ const plural = (n, one, few, many) => {
 };
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Кіт і кнопка", sign: "НЕ ТИСНИ!", meow: "Мяу!", dont: "Тільки не натискайте червону кнопку",
     count: (n) => `Натиснули ${n} ${plural(n, "раз", "рази", "разів")}`, last: (who) => `востаннє — ${who}`,
-    pressed: (who, n) => `${who} тисне кнопку · ${n}`,
+    pressed: (n) => `кнопку натиснуто · ${n}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Кот и кнопка", sign: "НЕ ЖМИ!", meow: "Мяу!", dont: "Только не нажимайте красную кнопку",
     count: (n) => `Нажали ${n} ${plural(n, "раз", "раза", "раз")}`, last: (who) => `последний раз — ${who}`,
-    pressed: (who, n) => `${who} жмёт кнопку · ${n}`,
+    pressed: (n) => `кнопка нажата · ${n}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "The cat and the button", sign: "DON'T PUSH", meow: "Meow!", dont: "Just don't press the red button",
     count: (n) => (n === 1 ? "Pressed once" : `Pressed ${n} times`), last: (who) => `last by ${who}`,
-    pressed: (who, n) => `${who} pressed the button · ${n}`,
+    pressed: (n) => `pressed the button · ${n}`,
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -78,7 +81,7 @@ const ROOM = "radial-gradient(70% 55% at 30% 20%, rgb(254 243 199 / 0.16), trans
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
   const members = useRoomMembers();
   const sound = useSound();
   const haptic = useHaptic();
@@ -101,18 +104,25 @@ export default function App() {
     timer.current = setTimeout(() => setPlaying(null), PLAY_MS);
   });
   useEffect(() => () => clearTimeout(timer.current), []);
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
 
   const press = () => {
     if (playing) return;
     const n = presses + 1;
-    const who = nameOf(me);
-    apply({ batch: { ops: [{ incr: { path: "presses", by: 1 } }, { set: { path: "lastBy", value: me } }] } }, summary({ line: every((w) => w.pressed(who, n)) }));
+    wrote(put({ batch: { ops: [{ incr: { path: "presses", by: 1 } }, { set: { path: "lastBy", value: me } }] } }, summary({ line: every((w) => w.pressed(n)) })));
     haptic("medium");
   };
 
   const chapter = playing?.chapter;
   const happy = chapter === "confetti" || chapter === "fish";
-  const status = presses === 0 ? w.dont : `${w.count(presses)}${lastBy ? ` · ${w.last(nameOf(lastBy).split(" ")[0])}` : ""}`;
+  const status = failed ? w.failed : presses === 0 ? w.dont : `${w.count(presses)}${lastBy ? ` · ${w.last(nameOf(lastBy).split(" ")[0])}` : ""}`;
 
   // A comic on a yellow poster (§ 5.76): a grey cat, a red button on a
   // pedestal, and a sign that asks for exactly what everyone will do.

@@ -34,6 +34,14 @@ export interface MockRoom {
   readonly now?: () => number;
   /** The viewer's app language, as the handshake carries it. "uk" by default. */
   readonly language?: string;
+  /**
+   * Whether the handshake carries the post's state and roster, as the
+   * shell's does when the host answers its reads in time
+   * (`SpiralInit.sharedState`, `privateState`, `members`). True by
+   * default; false is a host whose read was still running, where a post
+   * renders `{}` first.
+   */
+  readonly opening?: boolean;
 }
 
 /**
@@ -63,7 +71,7 @@ let pushActive: ((message: unknown) => void) | undefined;
 
 /** Every write the installed host accepted, in order: what a harness checks a move against. */
 let writes: { readonly op: SpiralOp; readonly summary?: unknown }[] = [];
-let replaceActive: ((next: SpiralState) => void) | undefined;
+let replaceActive: ((next: SpiralState, catchUp: boolean, silent: boolean) => void) | undefined;
 
 export const installMockHost = (room: MockRoom = {}): (() => void) => {
   const userId = room.userId ?? "@you:example.org";
@@ -197,6 +205,22 @@ export const installMockHost = (room: MockRoom = {}): (() => void) => {
     viewerId: userId,
     language: room.language ?? "uk",
   };
+  // What the shell asks the host for at mount, read when the SDK binds — the
+  // mount of the first app — not when the host was installed: a harness that
+  // sets the state between the two would hand the app a state already gone.
+  if (room.opening !== false) {
+    Object.defineProperties(init, {
+      sharedState: { enumerable: true, get: () => ({ state, seq }) },
+      privateState: { enumerable: true, get: () => ({ state: kept }) },
+      members: {
+        enumerable: true,
+        get: () => ({
+          members: members.map((member) => ({ userId: member.userId, displayName: member.displayName ?? member.userId })),
+        }),
+      },
+      time: { enumerable: true, get: () => ({ now: (room.now ?? Date.now)(), floor: 0, at: Date.now() }) },
+    });
+  }
 
   const globals = globalThis as { __spiralPort?: MessagePort; __spiralInit?: SpiralInit };
   globals.__spiralPort = channel.port1;
@@ -222,10 +246,11 @@ export const installMockHost = (room: MockRoom = {}): (() => void) => {
   };
   writes = [];
   pushActive = (message) => host.postMessage(message);
-  replaceActive = (next) => {
+  replaceActive = (next, catchUp, silent) => {
     state = next;
     seq += 1;
-    host.postMessage({ kind: "state.changed", state, seq });
+    if (silent) return;
+    host.postMessage(catchUp ? { kind: "state.changed", state, seq, catchUp: true } : { kind: "state.changed", state, seq });
   };
 
   return () => {
@@ -259,10 +284,17 @@ export const mockWrites = (): readonly { readonly op: SpiralOp; readonly summary
 
 /**
  * Set the installed host's shared state and tell the app, as when someone
- * else's action lands — for a harness playing the other side.
+ * else's action lands — for a harness playing the other side. `catchUp`
+ * marks the push as a re-read catching up on history (a hole filled, a
+ * refresh after a wake), which the post adopts without hearing it happen.
+ * `silent` changes the host's state without telling the app, as a host that
+ * caught up before the app's own read.
  */
-export const setMockState = (next: SpiralState): void => {
-  replaceActive?.(next);
+export const setMockState = (
+  next: SpiralState,
+  options: { readonly catchUp?: boolean; readonly silent?: boolean } = {},
+): void => {
+  replaceActive?.(next, options.catchUp === true, options.silent === true);
 };
 
 /**

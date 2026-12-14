@@ -11,14 +11,17 @@ const GOLD_STEPS = 40;
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Гусінь", leaves: "Листя", best: "Рекорд", ready: "Торкніться, щоб повзти", over: (n) => `Кінець · ${n}`, again: "Ще раз", none: "рекорду ще немає", leader: (n, s) => `Лідер чату: ${n} · ${s}`,
     left: "Ліворуч", right: "Праворуч", up: "Вгору", down: "Вниз", hint: "Золотий листок — за три, але зникає", garden: (hx, hy, lx, ly) => `Сад: голова ${hx}, ${hy}, листок ${lx}, ${ly}`, wall: "Паркан!", self: "Вкусили себе!", record: "Новий рекорд!", mine: (b) => `ваш рекорд ${b}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Гусеница", leaves: "Листья", best: "Рекорд", ready: "Коснитесь, чтобы ползти", over: (n) => `Конец · ${n}`, again: "Ещё раз", none: "рекорда ещё нет", leader: (n, s) => `Лидер чата: ${n} · ${s}`,
     left: "Влево", right: "Вправо", up: "Вверх", down: "Вниз", hint: "Золотой листок — за три, но исчезает", garden: (hx, hy, lx, ly) => `Сад: голова ${hx}, ${hy}, листок ${lx}, ${ly}`, wall: "Забор!", self: "Укусили себя!", record: "Новый рекорд!", mine: (b) => `ваш рекорд ${b}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "Caterpillar", leaves: "Leaves", best: "Best", ready: "Tap to crawl", over: (n) => `Game over · ${n}`, again: "Again", none: "no record yet", leader: (n, s) => `Chat's best: ${n} · ${s}`,
     left: "Turn left", right: "Turn right", up: "Up", down: "Down", hint: "A gold leaf counts three, but it fades", garden: (hx, hy, lx, ly) => `Garden: head ${hx}, ${hy}, leaf ${lx}, ${ly}`, wall: "The fence!", self: "You bit yourself!", record: "New record!", mine: (b) => `your best ${b}`,
   },
@@ -114,6 +117,10 @@ const Turn = ({ side }) => (
   </svg>
 );
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const board = useLeaderboard();
@@ -128,6 +135,16 @@ export default function App() {
   const game = useRef(fresh());
   const [score, setScore] = useState(0);
   const [mode, setMode] = useState("ready");
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new game starts with a clean card.
+  useEffect(() => { if (failed && mode !== "over") setFailed(false); }, [mode]);
   const [record, setRecord] = useState(false);
   // The loop runs on a moment past a crash, for the flash, then rests.
   const [resting, setResting] = useState(false);
@@ -189,7 +206,7 @@ export default function App() {
     setMode("over");
     sound("lose");
     haptic("warning");
-    if (g.score > 0) board.submit(g.score);
+    if (g.score > 0) wrote(board.submit(g.score));
   };
   const crawl = (g) => {
     g.prev = g.body;
@@ -394,7 +411,7 @@ export default function App() {
                 <div ref={arrive} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, maxWidth: "86%", padding: "12px 16px", borderRadius: 18, background: "rgb(24 58 28 / 0.96)", color: "#ffffff", textAlign: "center", boxShadow: "0 10px 24px rgb(0 0 0 / 0.35), 0 0 0 3px #9bd83c" }}>
                   <div style={{ fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 700, color: "#cfeaa6" }}>{w[g.why] ?? ""}</div>
                   <div style={{ fontWeight: 900, fontSize: "clamp(17px, 7cqmin, 28px)", lineHeight: 1.1 }}>{w.over(score)}</div>
-                  {(record || mine) && <div style={{ fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 800, color: record ? "#ffd84d" : "#cfeaa6" }}>{record ? w.record : w.mine(mine)}</div>}
+                  {(failed || record || mine) && <div style={{ fontSize: "clamp(12px, 4.2cqmin, 16px)", fontWeight: 800, color: record && !failed ? "#ffd84d" : "#cfeaa6" }}>{failed ? unsaved(w) : record ? w.record : w.mine(mine)}</div>}
                   <Button onPress={again}>{w.again}</Button>
                 </div>
               </div>

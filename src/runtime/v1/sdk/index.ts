@@ -36,6 +36,7 @@ export type { SpiralSealed, SpiralSealedOptions } from "./sealed";
 export { useFrame, useSound } from "./play";
 export type { FrameInfo, FrameOptions, SpiralSoundName, SpiralHapticStrength } from "./play";
 export { OWNED_NAMESPACE } from "./operations";
+export type { SpiralRefusal } from "./full";
 
 /**
  * Bind to the port the shell handed over during the handshake.
@@ -53,6 +54,12 @@ export { OWNED_NAMESPACE } from "./operations";
 let bound: SharedState | undefined;
 let facts: HostFacts | undefined;
 let viewer: string | undefined;
+/** `spiral-init`'s `privateState`, for the private store when it is made. */
+let openingPrivate: unknown;
+/** `spiral-init`'s `members`, for `useRoomMembers`' first render. */
+let openingMembers: unknown;
+/** `spiral-init`'s `time`, for `useNow`'s first render. */
+let openingTime: unknown;
 
 const shared = (): SharedState => {
   if (bound !== undefined) return bound;
@@ -67,7 +74,17 @@ const shared = (): SharedState => {
     throw new Error("@spiral/sdk was loaded outside a Spiral app frame");
   }
 
-  bound = createSharedState(port, init.capabilities);
+  // The state the handshake carried, so the first render has it — only
+  // for a read the post was granted, as the SDK disables the rest locally.
+  const granted = (method: SpiralInit["capabilities"][number]): boolean => init.capabilities.includes(method);
+  bound = createSharedState(
+    port,
+    init.capabilities,
+    granted("state.shared.read") && init.sharedState !== undefined ? { opening: init.sharedState } : {},
+  );
+  openingPrivate = granted("state.private.read") ? init.privateState : undefined;
+  openingMembers = granted("members.basic.read") ? init.members : undefined;
+  openingTime = granted("time.read") ? init.time : undefined;
   viewer = init.viewerId;
   return bound;
 };
@@ -87,8 +104,14 @@ let kept: PrivateStore | undefined;
  * keeps here is invisible to everyone else in the room, and the one thing it
  * is FOR is a move that must stay hidden until it is opened.
  */
-export const privateStore = (): PrivateStore =>
-  (kept ??= new PrivateStore((method, args) => shared().call(method, args ?? null)));
+export const privateStore = (): PrivateStore => {
+  if (kept === undefined) {
+    // Bound first: the handshake's private state is read there.
+    shared();
+    kept = new PrivateStore((method, args) => shared().call(method, args ?? null), openingPrivate);
+  }
+  return kept;
+};
 
 export const Spiral = {
   state: {
@@ -204,6 +227,7 @@ export const useSharedState = (): readonly [
 ] => [useSyncExternalStore(subscribeToState, readState), Spiral.state.apply];
 
 const readLoaded = (): boolean => shared().isLoaded();
+const readCatchUps = (): number => shared().catchUps();
 
 /**
  * Something that HAPPENED while the post is on screen — a move, a press, a
@@ -212,12 +236,21 @@ const readLoaded = (): boolean => shared().isLoaded();
  *
  * `onChange(value, before)` runs when `value` (a number or a string: a count,
  * a timestamp, a winner) changes after the post's state has arrived; never
- * for the arrival itself. A post renders first with `{}` and gets its state a
- * moment later, so a post that animated every change animated on every
+ * for the arrival itself. A post that animated every change animated on every
  * opening: a cat that jumped at a press made days ago, a finished game that
- * played its fanfare to everyone scrolling past. Timing the arrival out
- * (§ 5.76, the wheel's 900 ms) fails on a slow first read; the SDK KNOWS
- * when the host first vouched for a state.
+ * played its fanfare to everyone scrolling past. Usually the handshake carries
+ * the state and the first render has it; when it does not (a host still
+ * reading), the post renders `{}` first and its state a moment later, and
+ * that arrival is not a change either. Timing the arrival out (§ 5.76, the
+ * wheel's 900 ms) fails on a slow first read; the SDK KNOWS when the host
+ * first vouched for a state.
+ *
+ * Nor is catching up: a state the host pushes from a re-read of the post's
+ * history — a hole in it filled after a partial first read, the actions that
+ * came while the post was off screen — is taken as the new starting point,
+ * like the state it opened with (the push's `catchUp` mark, README § Pushes),
+ * and so is whatever a read of the state answers. Those actions happened
+ * before the reader was looking.
  *
  *   useChanged(state.presses ?? 0, (n, before) => { if (n > before) play(n); });
  */
@@ -226,15 +259,18 @@ export const useChanged = <T extends string | number | boolean | null | undefine
   onChange: (value: T, before: T) => void,
 ): void => {
   const loaded = useSyncExternalStore(subscribeToState, readLoaded);
-  const before = useRef<{ readonly value: T } | undefined>(undefined);
+  const caughtUp = useSyncExternalStore(subscribeToState, readCatchUps);
+  const before = useRef<{ readonly value: T; readonly caughtUp: number } | undefined>(undefined);
   const latest = useRef(onChange);
   latest.current = onChange;
   useEffect(() => {
     if (!loaded) return;
     const previous = before.current;
-    before.current = { value };
-    if (previous !== undefined && !Object.is(previous.value, value)) latest.current(value, previous.value);
-  }, [loaded, value]);
+    before.current = { value, caughtUp };
+    // The arrival, or a catch-up since the last render: the new base, unheard.
+    if (previous === undefined || previous.caughtUp !== caughtUp) return;
+    if (!Object.is(previous.value, value)) latest.current(value, previous.value);
+  }, [loaded, value, caughtUp]);
 };
 
 /**
@@ -306,17 +342,34 @@ export const useExpand = (): (() => Promise<void>) => {
   return useCallback(() => request(), [request]);
 };
 
+/** The offset to the host's clock that the handshake carried, if it did. */
+const openingOffset = (): number | undefined => {
+  shared();
+  if (typeof openingTime !== "object" || openingTime === null) return undefined;
+  const { now, at } = openingTime as { now?: unknown; at?: unknown };
+  return typeof now === "number" && typeof at === "number" && Number.isFinite(now) && Number.isFinite(at)
+    ? now - at
+    : undefined;
+};
+
 /**
- * The host's clock, ticking. `undefined` until the host has answered once,
- * because a countdown drawn from the frame's own clock for the first frame
- * and the host's after is a countdown that jumps.
+ * The host's clock, ticking. Usually there from the first render: the
+ * handshake carries the host's answer. `undefined` only until the host has
+ * answered when it did not (a host too slow at mount), because a countdown
+ * drawn from the frame's own clock for the first frame and the host's after
+ * is a countdown that jumps.
  *
  * One round trip, then local time plus the offset it revealed: a tick every
  * `everyMs` costs the port nothing.
  */
 export const useNow = (everyMs = 1000): number | undefined => {
-  const [offset, setOffset] = useState<number>();
-  const [now, setNow] = useState<number>();
+  // The handshake's clock, so the first render has the host's time. `at` is
+  // the shell's clock when the host answered, the same machine's clock as
+  // this frame's. It is the clock as the post opened, though: each `useNow`
+  // still asks the host once when it mounts, as it always did, so one that
+  // mounts later sees a floor a newer event has raised since.
+  const [offset, setOffset] = useState<number | undefined>(openingOffset);
+  const [now, setNow] = useState<number | undefined>(() => (offset === undefined ? undefined : Date.now() + offset));
 
   useEffect(() => {
     let live = true;
@@ -354,7 +407,18 @@ export const useNow = (everyMs = 1000): number | undefined => {
  * the two are indistinguishable if loading and empty share a value.
  */
 export const useRoomMembers = (): readonly SpiralMember[] | undefined => {
-  const [members, setMembers] = useState<readonly SpiralMember[]>();
+  // The roster the handshake carried, so a post that greets its reader by
+  // name draws the name in its first render. Read again below all the same:
+  // it is the roster as the frame loaded, and people come and go.
+  const [members, setMembers] = useState<readonly SpiralMember[] | undefined>(() => {
+    shared();
+    if (openingMembers === undefined) return undefined;
+    try {
+      return parseMembers(openingMembers);
+    } catch {
+      return undefined;
+    }
+  });
 
   useEffect(() => {
     let live = true;

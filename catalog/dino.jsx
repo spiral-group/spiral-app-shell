@@ -5,9 +5,9 @@ import { Scene, Stack, Fill, Row, Text, Meta, Only, Leaderboard } from "@spiral/
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { title: "Динозаврик", none: "рекорду ще немає", ready: "Торкніться — стрибок", over: (s) => `Бам! · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, record: "Новий рекорд!", running: "Стрибайте через кактуси" },
-  ru: { title: "Динозаврик", none: "рекорда ещё нет", ready: "Коснитесь — прыжок", over: (s) => `Бам! · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, record: "Новый рекорд!", running: "Прыгайте через кактусы" },
-  en: { title: "Dino run", none: "no record yet", ready: "Tap to jump", over: (s) => `Bonk! · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, record: "New record!", running: "Jump the cacti" },
+  uk: { title: "Динозаврик", none: "рекорду ще немає", ready: "Торкніться — стрибок", over: (s) => `Бам! · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, record: "Новий рекорд!", running: "Стрибайте через кактуси", failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { title: "Динозаврик", none: "рекорда ещё нет", ready: "Коснитесь — прыжок", over: (s) => `Бам! · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, record: "Новый рекорд!", running: "Прыгайте через кактусы", failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { title: "Dino run", none: "no record yet", ready: "Tap to jump", over: (s) => `Bonk! · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, record: "New record!", running: "Jump the cacti", failed: "Couldn't save that — try again" },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
 
@@ -107,6 +107,10 @@ const Cup = () => (
   </svg>
 );
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const board = useLeaderboard();
@@ -122,6 +126,16 @@ export default function App() {
   // times a second, and a React render for each was a render a frame.
   const [score, setScore] = useState(0);
   const [mode, setMode] = useState("ready");
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new game starts with a clean card.
+  useEffect(() => { if (failed && mode !== "over") setFailed(false); }, [mode]);
   const [record, setRecord] = useState(false);
   // The loop stops a moment after a game ends (§ 5.80): a finished game
   // was redrawn at the display's rate for as long as it stayed on screen.
@@ -344,7 +358,7 @@ export default function App() {
   }, { running: !resting });
 
   useEffect(() => {
-    if (mode === "over" && score > 0) board.submit(score);
+    if (mode === "over" && score > 0) wrote(board.submit(score));
   }, [mode]);
 
   const tap = () => {
@@ -389,9 +403,9 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
                 <div ref={arrive} style={{ minWidth: "56%", maxWidth: "86%", padding: "12px 16px", borderRadius: 18, background: "rgb(255 248 236 / 0.96)", color: "#3a1d33", textAlign: "center", boxShadow: "0 10px 26px rgb(40 10 40 / 0.4), 0 0 0 3px #f2a64a" }}>
                   <div style={{ fontWeight: 900, fontSize: "clamp(17px, 7cqmin, 28px)", lineHeight: 1.15 }}>{w.over(score)}</div>
-                  {(record || mine) && (
-                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record ? "#c2410c" : "#7a4a5e" }}>
-                      {record ? w.record : w.best(mine)}
+                  {(failed || record || mine) && (
+                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record && !failed ? "#c2410c" : "#7a4a5e" }}>
+                      {failed ? unsaved(w) : record ? w.record : w.best(mine)}
                     </div>
                   )}
                 </div>

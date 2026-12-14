@@ -16,9 +16,9 @@ const OPTIONS = [
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { votes: (n) => `Голосів: ${n}`, none: "Ще ніхто не голосував", tap: "Торкніться варіанта", change: "голос можна змінити", line: (name, label, n) => `${name} за ${label} · голосів: ${n}` },
-  ru: { votes: (n) => `Голосов: ${n}`, none: "Пока никто не голосовал", tap: "Коснитесь варианта", change: "голос можно изменить", line: (name, label, n) => `${name} за ${label} · голосов: ${n}` },
-  en: { votes: (n) => `Votes: ${n}`, none: "No votes yet", tap: "Tap an option", change: "you can change your vote", line: (name, label, n) => `${name} for ${label} · votes: ${n}` },
+  uk: { votes: (n) => `Голосів: ${n}`, none: "Ще ніхто не голосував", tap: "Торкніться варіанта", change: "голос можна змінити", failed: "Не вдалося записати — спробуйте ще раз", line: (label, n) => `за ${label} · голосів: ${n}` },
+  ru: { votes: (n) => `Голосов: ${n}`, none: "Пока никто не голосовал", tap: "Коснитесь варианта", change: "голос можно изменить", failed: "Не удалось записать — попробуйте ещё раз", line: (label, n) => `за ${label} · голосов: ${n}` },
+  en: { votes: (n) => `Votes: ${n}`, none: "No votes yet", tap: "Tap an option", change: "you can change your vote", failed: "Couldn't save that — try again", line: (label, n) => `voted for ${label} · votes: ${n}` },
 };
 
 // The viewer's language — or, from a runtime older than the host saying it,
@@ -72,6 +72,9 @@ export default function App() {
   const members = useRoomMembers();
   const sound = useSound();
   const haptic = useHaptic();
+  // A vote the host turned away (offline, say): the runtime has already put
+  // the old pick back, and the hint says so until the next tap.
+  const [failed, setFailed] = useState(false);
 
   const nameOf = (userId) => {
     const m = Array.isArray(members) ? members.find((x) => x.userId === userId) : undefined;
@@ -96,12 +99,20 @@ export default function App() {
   const [shown, setShown] = useState(false);
   const revealed = useRef(false);
   useEffect(() => {
-    if (!voted || revealed.current) return undefined;
+    // A vote the host turned away takes the shares back with it, so the next
+    // vote grows them in again.
+    if (!voted) {
+      revealed.current = false;
+      setShown(false);
+      return undefined;
+    }
+    if (revealed.current) return undefined;
     revealed.current = true;
     // One frame at zero, so the bars have somewhere to grow from.
     const t = setTimeout(() => setShown(true), 30);
     return () => clearTimeout(t);
   }, [voted]);
+  const open = shown && voted;
 
   // Whose faces are new since the last look: they pop in.
   const seen = useRef(null);
@@ -116,11 +127,15 @@ export default function App() {
     const next = total + (mine?.vote ? 0 : 1);
     sound("pop");
     haptic("light");
-    setMine("vote", id, summary({ line: every((w, l) => w.line(nameOf(Spiral.viewer), said(label, l), next)) }));
+    setFailed(false);
+    Promise.resolve(setMine("vote", id, summary({ line: every((w, l) => w.line(said(label, l), next)) }))).catch((e) => {
+      // A full post: the runtime says so itself.
+      if (e?.code !== "full") setFailed(true);
+    });
   };
 
   return (
-    <Scene theme="sky" bg="linear-gradient(180deg, #F5F7FE, #E5ECFA)" className={`pl${shown ? " pl-shown" : ""}`}>
+    <Scene theme="sky" bg="linear-gradient(180deg, #F5F7FE, #E5ECFA)" className={`pl${open ? " pl-shown" : ""}`}>
       <style>{CSS}</style>
       <Stack gap={8}>
         <Row between align="center">
@@ -130,7 +145,7 @@ export default function App() {
         <div className="pl-opts">
           {OPTIONS.map((o, i) => {
             const ids = votersOf(o.id);
-            const share = shown && total ? ids.length / total : 0;
+            const share = open && total ? ids.length / total : 0;
             const pct = Math.round(share * 100);
             const names = ids.map((u) => nameOf(u));
             return (
@@ -141,7 +156,7 @@ export default function App() {
                 label={
                   <>
                     <span
-                      className={`pl-fill${shown && ids.length === top && top > 0 ? " lead" : ""}`}
+                      className={`pl-fill${open && ids.length === top && top > 0 ? " lead" : ""}`}
                       style={{ transform: `scaleX(${share})`, transitionDelay: `${i * 90}ms` }}
                     />
                     <span className="pl-lbl">{said(o.label)}{mine?.vote === o.id ? <b> ✓</b> : null}</span>
@@ -173,7 +188,7 @@ export default function App() {
           })}
         </div>
         <div className="pl-hint">
-          {total ? w.votes(total) : w.none} · {voted ? w.change : w.tap}
+          {failed ? w.failed : <>{total ? w.votes(total) : w.none} · {voted ? w.change : w.tap}</>}
         </div>
       </Stack>
     </Scene>

@@ -1,10 +1,10 @@
 /**
- * One capability, four lists, no thread between them.
+ * One capability, five lists, no thread between them.
  *
- * A capability has to be written down in four places before an app can use
+ * A capability has to be written down in five places before an app can use
  * it: the backend's manifest array (every generated post asks for exactly
- * that), this repo's artifact list, this repo's protocol list, and the set
- * iOS is willing to grant. iOS grants precisely what a manifest asks for, so
+ * that), this repo's artifact list, this repo's protocol list, and the sets
+ * iOS and Android are willing to grant. Both grant precisely what a manifest asks for, so
  * a capability missing from the BACKEND list is not a mismatch that shows up
  * as an error — it is a feature that silently does nothing.
  *
@@ -93,6 +93,24 @@ const sources = [
       return [...text.slice(open, close).matchAll(/\.(\w+)/g)]
         .map((m) => raws.get(m[1]))
         .filter((value) => value !== undefined);
+    },
+  },
+  {
+    name: "Android granted",
+    path: resolve(
+      siblings,
+      "agent-x-android/features/spiralpost/api/src/main/kotlin/io/element/android/features/spiralpost/api/SpiralAppCapability.kt",
+    ),
+    // A Kotlin enum whose entries carry their wire name,
+    // `AppContextRead("app.context.read")`. Every entry is grantable
+    // (`SpiralAppCapability.granted`), so the enum IS the list.
+    read: (text) => {
+      const start = text.indexOf("enum class SpiralAppCapability");
+      if (start === -1) return undefined;
+      const body = text.indexOf("{", start);
+      const end = text.indexOf(";", body);
+      if (body === -1 || end === -1) return undefined;
+      return [...text.slice(body, end).matchAll(/\w+\(\s*"([a-z]+(?:\.[a-z]+)+)"\s*\)/g)].map((m) => m[1]);
     },
   },
 ];
@@ -188,7 +206,7 @@ if (existsSync(generator)) {
 
 if (failed) {
   console.error(
-    "\nA capability must be in all four lists. The backend one is the one that\n" +
+    "\nA capability must be in all five lists. The backend one is the one that\n" +
       "fails quietly: iOS grants exactly what a manifest asks for, so anything\n" +
       "missing there is simply dead in every generated post.",
   );

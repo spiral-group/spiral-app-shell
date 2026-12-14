@@ -27,6 +27,13 @@ export type SpiralErrorCode =
   | "gone"
   /** Well-formed but refused: missing capability, failed validation, quota. */
   | "rejected"
+  /**
+   * A write refused because the post holds as many actions as every reader
+   * keeps (the I2 bound, 2,000): nothing more can be written on it. Its own
+   * code, not `rejected`, because it is the one refusal a post must tell its
+   * reader about — the SDK hands the post the words (`sdk/full.ts`).
+   */
+  | "full"
   /** The host could not service the request right now (offline, torn down). */
   | "unavailable";
 
@@ -113,7 +120,19 @@ export type SpiralReply =
 
 /** Shell -> app, unsolicited: state changed, teardown imminent, etc. */
 export type SpiralPush =
-  | { readonly kind: "state.changed"; readonly state: unknown; readonly seq: number }
+  | {
+      readonly kind: "state.changed";
+      readonly state: unknown;
+      readonly seq: number;
+      /**
+       * Set by the host when the push comes from a re-read catching up on
+       * the post's history — a retry after a partial read, a refresh after
+       * a wake, a hole filled — and absent for a live action. The SDK takes
+       * a marked state as its new base and `useChanged` does not fire for it
+       * (README § Pushes).
+       */
+      readonly catchUp?: true;
+    }
   /**
    * The room's people changed while the post is mounted — someone joined or
    * left. `data` is exactly what `members.basic.read` would answer now,
@@ -128,9 +147,25 @@ export type SpiralPush =
    * is the full-screen viewer — the app may scroll its own overflow, and
    * the timeline is not underneath. Sent on mount and on every change.
    */
-  | { readonly kind: "viewport.changed"; readonly mode: SpiralViewportMode };
+  | {
+      readonly kind: "viewport.changed";
+      readonly mode: SpiralViewportMode;
+      /**
+       * The phone's text size again, from a host that sends `textScale` at
+       * mount (Android): opening the viewer is when iOS looks at the setting
+       * again, so it is when such a host says it. Absent on iOS.
+       */
+      readonly textScale?: number;
+    };
 
 export type SpiralViewportMode = "row" | "expanded";
+
+/**
+ * The writes: the requests a host answers only once the room's send returns,
+ * so the shell waits `LIMITS.writeTimeoutMs` for them, not
+ * `LIMITS.requestTimeoutMs`. A write the host refuses is answered at once.
+ */
+export const WRITES: readonly SpiralMethod[] = ["state.shared.write", "state.private.write"];
 
 /**
  * App -> shell, out of band: the app could not start or has crashed.
@@ -231,6 +266,46 @@ export interface SpiralInit {
    * host that does not send it leaves the SDK to `navigator.language`.
    */
   readonly language?: string;
+  /**
+   * The phone's text size over its default (1 = the default), from a host
+   * whose engine can't tell the frame itself: Blink has no
+   * `-apple-system-body`, so the frame's probe reads 14 px for 17 and the
+   * kit's text came out 18 % small (W9 § 8.8). Android sends its
+   * `fontScale` here and keeps the WebView's own `textZoom` at 100. Absent
+   * on iOS, where the probe follows Dynamic Type by itself.
+   */
+  readonly textScale?: number;
+  /**
+   * What `state.shared.read` answered as the frame loaded, `{ state, seq }`,
+   * so the post's FIRST render has its state. Without it a post rendered `{}`
+   * first and its state a moment later: opened again, it showed its opening
+   * screen, then jumped to where it was (plan item for 1.0.4, 2026-11-22).
+   *
+   * The SHELL asks for it (`AppRuntime`), as the frame starts loading; the
+   * host sends nothing new and answers the read by its usual rules, so only a
+   * state it vouches for ever travels here. Absent when the post was not
+   * granted the read, when the host refused it (a state that could not be
+   * read), or when it did not answer within `OPENING_STATE_BUDGET_MS` (a read
+   * still running): the post then starts with `{}`, as it always did, and its
+   * own read brings the state.
+   */
+  readonly sharedState?: unknown;
+  /** What `state.private.read` answered, `{ state }`, by the same rules. */
+  readonly privateState?: unknown;
+  /**
+   * What `members.basic.read` answered, `{ members: [...] }`, by the same
+   * rules, so a post that greets its reader by name draws the name in its
+   * first render, not their user ID first.
+   */
+  readonly members?: unknown;
+  /**
+   * What `time.read` answered, `{ now, floor }`, plus `at`: the shell's own
+   * `Date.now()` when the answer came. The frame runs on the same machine's
+   * clock, so `now - at` is its offset to the host's clock however long it
+   * then takes to start, and `useNow` has the host's time in the first
+   * render instead of nothing, then the time.
+   */
+  readonly time?: unknown;
 }
 
 /** Limits enforced by the shell before anything reaches the host. */
@@ -245,8 +320,31 @@ export const LIMITS = {
   maxPrivateBytes: 8 * 1024,
   /** Concurrent un-answered requests per app. */
   maxInFlight: 32,
-  /** How long the shell waits for the host before replying `unavailable`. */
+  /**
+   * Of `maxInFlight`, how many may be writes. A write
+   * holds its slot up to `writeTimeoutMs` (30 s), so a post that taps through
+   * a slow send (a flush every 300 ms, 16 s of key claims) would otherwise
+   * fill every slot and have its reads refused too. Reads keep the other 8.
+   * One past it is refused `rejected`, «too many writes in flight».
+   */
+  maxInFlightWrites: 24,
+  /**
+   * How long the shell waits for the host before replying `unavailable`, for
+   * a read and any other call but a write (`writeTimeoutMs`).
+   */
   requestTimeoutMs: 5_000,
+  /**
+   * The same for a write (`WRITES`). Longer, because both hosts answer
+   * a write only after the homeserver send returns, and the send includes
+   * encryption and key claims: about 16 s of Olm key claims on Android on
+   * 2026-12-09, answered `unavailable` at 5 s while the move counted, so a
+   * retry would have sent it twice. The same as the relay's 30 s waiter was;
+   * the relay now keeps a write's waiter past it (`transport.ts`). The
+   * hosts stop a slow send themselves at the Rust SDK's `WRITE_SEND_BOUND`,
+   * 29 s, which both apps read through `spiral_write_send_bound_s`: 1 s
+   * under this, so the host's own answer arrives first.
+   */
+  writeTimeoutMs: 30_000,
 } as const;
 
 /**

@@ -23,6 +23,7 @@ runtime.
 */
 
 import { hardenRealm } from "./harden";
+import { guardPopups } from "./popups";
 import { correctPlatform, followTextSize } from "./platform";
 import { formatReport, measureLayout } from "./measure";
 import { LoadError, loadModule, type Compiler } from "./load";
@@ -240,12 +241,18 @@ const main = async (): Promise<void> => {
   }
 
   hardenRealm();
+  // Before any post code: a popup the source check can't read (a type from
+  // data or a spread) opens nothing (AD68 (3); docs/POST_DESIGN.md).
+  guardPopups();
   // Before any post code: a canvas drawn with the platform's quirks would be
   // wrong only on the phone, where nothing measures it (§ 5.57).
   correctPlatform();
   followTextSize();
 
   const { init, port } = await awaitInit();
+  // A host that knows the phone's text size better than the probe says so
+  // here (Android); the post's first render comes after this line.
+  if (init.textScale !== undefined) followTextSize(init.textScale);
   port.start();
   hostPort = port;
   relayConsole();
@@ -254,13 +261,14 @@ const main = async (): Promise<void> => {
   // read it: `html[data-spiral-viewport="expanded"] #root` may scroll, the
   // row never does. The SDK's `useViewport` reads the same attribute.
   port.addEventListener("message", (event: MessageEvent) => {
-    const data = event.data as { kind?: unknown; mode?: unknown } | undefined;
+    const data = event.data as { kind?: unknown; mode?: unknown; textScale?: unknown } | undefined;
     if (data?.kind !== "viewport.changed") return;
     const mode = data.mode === "expanded" ? "expanded" : "row";
     document.documentElement.dataset["spiralViewport"] = mode;
     // A post can stay open across a change in Settings; opening it is a
-    // moment to look again.
-    followTextSize();
+    // moment to look again (or, from a host that passes the scale, to take
+    // the one it sends).
+    followTextSize(data.textScale);
     window.dispatchEvent(new CustomEvent("spiral-viewport", { detail: mode }));
   });
 

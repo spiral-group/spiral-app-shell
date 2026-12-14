@@ -5,9 +5,9 @@ import { Scene, Stack, Fill, Row, Text, Meta, Only, Leaderboard } from "@spiral/
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { title: "Вежа", none: "рекорду ще немає", ready: "Торкніться, щоб будувати", over: (s) => `Упала · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, level: "Рівно!", tower: (n) => `Вежа, поверхів: ${n}`, record: "Новий рекорд!", building: "Опускайте поверх точно над вежею" },
-  ru: { title: "Башня", none: "рекорда ещё нет", ready: "Коснитесь, чтобы строить", over: (s) => `Упала · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, level: "Ровно!", tower: (n) => `Башня, этажей: ${n}`, record: "Новый рекорд!", building: "Опускайте этаж точно над башней" },
-  en: { title: "Block tower", none: "no record yet", ready: "Tap to build", over: (s) => `It fell · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, level: "Dead level!", tower: (n) => `Tower, floors: ${n}`, record: "New record!", building: "Drop each floor right over the tower" },
+  uk: { title: "Вежа", none: "рекорду ще немає", ready: "Торкніться, щоб будувати", over: (s) => `Упала · ${s}`, again: "Торкніться — ще раз", best: (b) => `ваш рекорд ${b}`, level: "Рівно!", tower: (n) => `Вежа, поверхів: ${n}`, record: "Новий рекорд!", building: "Опускайте поверх точно над вежею", failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { title: "Башня", none: "рекорда ещё нет", ready: "Коснитесь, чтобы строить", over: (s) => `Упала · ${s}`, again: "Коснитесь — ещё раз", best: (b) => `ваш рекорд ${b}`, level: "Ровно!", tower: (n) => `Башня, этажей: ${n}`, record: "Новый рекорд!", building: "Опускайте этаж точно над башней", failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { title: "Block tower", none: "no record yet", ready: "Tap to build", over: (s) => `It fell · ${s}`, again: "Tap to go again", best: (b) => `your best ${b}`, level: "Dead level!", tower: (n) => `Tower, floors: ${n}`, record: "New record!", building: "Drop each floor right over the tower", failed: "Couldn't save that — try again" },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
 
@@ -81,6 +81,10 @@ const arrive = (el) => {
   if (el) animate(el, [{ transform: "translateY(26px) scale(0.86)", opacity: 0 }, { transform: "none", opacity: 1 }], { easing: { stiffness: 380, damping: 20 }, fill: "none" });
 };
 
+// On the game-over card «…try again» would read as «play again»: the card
+// says only that the score was not saved.
+const unsaved = (w) => w.failed.split(" — ")[0];
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const board = useLeaderboard();
@@ -96,6 +100,16 @@ export default function App() {
   const game = useRef(fresh());
   const [score, setScore] = useState(0);
   const [mode, setMode] = useState("ready");
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  // A new game starts with a clean card.
+  useEffect(() => { if (failed && mode !== "over") setFailed(false); }, [mode]);
   const [record, setRecord] = useState(false);
   const [resting, setResting] = useState(false);
   useEffect(() => {
@@ -210,7 +224,7 @@ export default function App() {
   }, { running: !resting });
 
   useEffect(() => {
-    if (mode === "over" && score > 0) board.submit(score);
+    if (mode === "over" && score > 0) wrote(board.submit(score));
   }, [mode]);
 
   const tap = () => {
@@ -309,9 +323,9 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
                 <div ref={arrive} style={{ minWidth: "56%", maxWidth: "86%", padding: "12px 16px", borderRadius: 18, background: "rgb(250 250 255 / 0.96)", color: "#1d2246", textAlign: "center", boxShadow: "0 10px 26px rgb(10 10 40 / 0.4), 0 0 0 3px #f2b02e" }}>
                   <div style={{ fontWeight: 900, fontSize: "clamp(17px, 7cqmin, 28px)", lineHeight: 1.15 }}>{w.over(score)}</div>
-                  {(record || mine) && (
-                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record ? "#c2410c" : "#4b5280" }}>
-                      {record ? w.record : w.best(mine)}
+                  {(failed || record || mine) && (
+                    <div style={{ marginTop: 6, fontSize: "clamp(12px, 4.4cqmin, 16px)", fontWeight: 700, color: record && !failed ? "#c2410c" : "#4b5280" }}>
+                      {failed ? unsaved(w) : record ? w.record : w.best(mine)}
                     </div>
                   )}
                 </div>

@@ -45,6 +45,7 @@ const slavic = (n, one, few, many) => {
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: "Який у тебе настрій?",
     labels: { great: "Чудово", good: "Добре", meh: "Так собі", sad: "Сумно", tired: "Втома" },
     votes: (n) => `${n} ${slavic(n, "голос", "голоси", "голосів")}`,
@@ -53,6 +54,7 @@ const WORDS = {
     line: (n) => `Настрій дня: ${n} ${slavic(n, "голос", "голоси", "голосів")}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: "Какое у тебя настроение?",
     labels: { great: "Отлично", good: "Хорошо", meh: "Так себе", sad: "Грустно", tired: "Устал(а)" },
     votes: (n) => `${n} ${slavic(n, "голос", "голоса", "голосов")}`,
@@ -61,6 +63,7 @@ const WORDS = {
     line: (n) => `Настроение дня: ${n} ${slavic(n, "голос", "голоса", "голосов")}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: "How are you feeling?",
     labels: { great: "Great", good: "Good", meh: "So-so", sad: "Sad", tired: "Tired" },
     votes: (n) => `${n} ${n === 1 ? "vote" : "votes"}`,
@@ -123,11 +126,19 @@ export default function App() {
   // first frame (§ 5.80).
   const [popped, setPopped] = useState(null);
   useChanged(mine?.mood ?? "", (now) => setPopped(now || null));
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
 
   const pick = (m) => {
     if (mine?.mood === m.id) return;
     const n = total + (mine?.mood ? 0 : 1);
-    setMine("mood", m.id, summary({ line: every((w) => w.line(n)) }));
+    wrote(setMine("mood", m.id, summary({ line: every((w) => w.line(n)) })));
   };
 
   const nameOf = (id) => members?.find((p) => p.userId === id)?.displayName ?? id.split(":")[0].slice(1);
@@ -157,7 +168,7 @@ export default function App() {
           })}
         </div>
         <Meta>
-          {total ? (top ? `${w.votes(total)} · ${w.most} ${top.emoji} ${top.label}` : `${w.votes(total)} · ${leaders.map((m) => m.emoji).join(" ")}`) : w.hint}
+          {failed ? w.failed : total ? (top ? `${w.votes(total)} · ${w.most} ${top.emoji} ${top.label}` : `${w.votes(total)} · ${leaders.map((m) => m.emoji).join(" ")}`) : w.hint}
         </Meta>
         <Only in="expanded">
           <List items={entries} keyOf={([id]) => id} separated max={20} expandedMax={50}>

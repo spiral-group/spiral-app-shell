@@ -23,16 +23,19 @@ const QUIZ = [
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     step: (i, n) => `Питання ${i} з ${n}`, answered: (a, b) => `Відповіли ${a} з ${b}`, wait: "Ваша відповідь прийнята", show: "Показати відповідь", next: "Далі", finish: "Підсумки", right: "Правильно!", wrong: (a) => `Ні — ${a}`, late: (a) => `Відповідь: ${a}`,
-    over: "Підсумки вечора", top: (n, s, q) => `Вечір вікторини: ${n} · ${s}/${q}`, tie: (s, q) => `Нічия · ${s}/${q}`, again: "Ще раз", fresh: "Вікторина спочатку", nextUp: (i) => `Питання ${i} — відповідайте`, score: (s, q) => `${s}/${q}`, fell: "Ви ще не відповідали", nobody: "Ніхто не відповів",
+    over: "Підсумки вечора", top: (n, s, q) => `Вечір вікторини: ${n} · ${s}/${q}`, topMe: (s, q) => `Вечір вікторини: перемога · ${s}/${q}`, tie: (s, q) => `Нічия · ${s}/${q}`, again: "Ще раз", fresh: "Вікторина спочатку", nextUp: (i) => `Питання ${i} — відповідайте`, score: (s, q) => `${s}/${q}`, fell: "Ви ще не відповідали", nobody: "Ніхто не відповів",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     step: (i, n) => `Вопрос ${i} из ${n}`, answered: (a, b) => `Ответили ${a} из ${b}`, wait: "Ваш ответ принят", show: "Показать ответ", next: "Дальше", finish: "Итоги", right: "Верно!", wrong: (a) => `Нет — ${a}`, late: (a) => `Ответ: ${a}`,
-    over: "Итоги вечера", top: (n, s, q) => `Вечер викторины: ${n} · ${s}/${q}`, tie: (s, q) => `Ничья · ${s}/${q}`, again: "Ещё раз", fresh: "Викторина сначала", nextUp: (i) => `Вопрос ${i} — отвечайте`, score: (s, q) => `${s}/${q}`, fell: "Вы ещё не отвечали", nobody: "Никто не ответил",
+    over: "Итоги вечера", top: (n, s, q) => `Вечер викторины: ${n} · ${s}/${q}`, topMe: (s, q) => `Вечер викторины: победа · ${s}/${q}`, tie: (s, q) => `Ничья · ${s}/${q}`, again: "Ещё раз", fresh: "Викторина сначала", nextUp: (i) => `Вопрос ${i} — отвечайте`, score: (s, q) => `${s}/${q}`, fell: "Вы ещё не отвечали", nobody: "Никто не ответил",
   },
   en: {
+    failed: "Couldn't save that — try again",
     step: (i, n) => `Question ${i} of ${n}`, answered: (a, b) => `${a} of ${b} answered`, wait: "Your answer is in", show: "Show the answer", next: "Next", finish: "See the results", right: "Right!", wrong: (a) => `No — ${a}`, late: (a) => `The answer: ${a}`,
-    over: "Tonight's results", top: (n, s, q) => `Quiz night: ${n} · ${s}/${q}`, tie: (s, q) => `A tie · ${s}/${q}`, again: "Play again", fresh: "The quiz starts over", nextUp: (i) => `Question ${i}: answer now`, score: (s, q) => `${s}/${q}`, fell: "You haven't answered yet", nobody: "Nobody answered",
+    over: "Tonight's results", top: (n, s, q) => `Quiz night: ${n} · ${s}/${q}`, topMe: (s, q) => `Quiz night: won · ${s}/${q}`, tie: (s, q) => `A tie · ${s}/${q}`, again: "Play again", fresh: "The quiz starts over", nextUp: (i) => `Question ${i}: answer now`, score: (s, q) => `${s}/${q}`, fell: "You haven't answered yet", nobody: "Nobody answered",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -117,8 +120,17 @@ html[data-spiral-viewport="expanded"] .qn-done > .qn-slate { flex: 0.6 1 0; min-
 
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
   const [mine, setMine] = useOwnState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const sound = useSound();
   const haptic = useHaptic();
@@ -165,7 +177,7 @@ export default function App() {
     if (!members || over || revealed || picked !== undefined) return;
     sound("pick");
     haptic("light");
-    setMine("a", { g: game, p: { ...myPicks, [at]: i } });
+    wrote(setMine("a", { g: game, p: { ...myPicks, [at]: i } }));
   };
   const open = () => {
     if (!members) return;
@@ -179,7 +191,7 @@ export default function App() {
     const last = at + 1 >= QUIZ.length;
     const top = table[0];
     const tied = table.length > 1 && table[1].score === top?.score;
-    const line = every((w2) => (!last ? w2.nextUp(at + 2) : !top ? w2.nobody : tied ? w2.tie(top.score, QUIZ.length) : w2.top(first(top.id), top.score, QUIZ.length)));
+    const line = every((w2) => (!last ? w2.nextUp(at + 2) : !top ? w2.nobody : tied ? w2.tie(top.score, QUIZ.length) : top.id === me ? w2.topMe(top.score, QUIZ.length) : w2.top(first(top.id), top.score, QUIZ.length)));
     apply({ set: { path: "at", value: at + 1 } }, summary({ line, ...(last ? { result: table.map((t) => t.id).filter((id) => id !== me) } : {}) }));
   };
   const again = () => {
@@ -231,6 +243,7 @@ export default function App() {
         <div className="qn qn-done" ref={rootRef}>
           <div className="qn-top"><span>{said(TOPIC)}</span></div>
           <div className="qn-slate" ref={stageRef}><span>🏆 {w.over}</span></div>
+          {failed && <div className="qn-say">{w.failed}</div>}
           <div className="qn-grow">
             <Only in="row">{rows(3)}</Only>
             <Only in="expanded">{rows(12)}</Only>
@@ -277,7 +290,7 @@ export default function App() {
           })}
         </div>
         <div className="qn-foot">
-          <span className={`qn-say${revealed && picked !== undefined ? (picked === q.answer ? " qn-yes" : " qn-no") : ""}`}>{revealed ? verdict : picked !== undefined ? w.answered(answeredBy.length, people.length) : w.step(at + 1, QUIZ.length)}</span>
+          <span className={`qn-say${revealed && picked !== undefined ? (picked === q.answer ? " qn-yes" : " qn-no") : ""}`}>{failed ? w.failed : revealed ? verdict : picked !== undefined ? w.answered(answeredBy.length, people.length) : w.step(at + 1, QUIZ.length)}</span>
           {revealed ? (
             <Button key="next" onPress={next} disabled={settling}>{at + 1 >= QUIZ.length ? w.finish : w.next}</Button>
           ) : answeredBy.length > 0 ? (

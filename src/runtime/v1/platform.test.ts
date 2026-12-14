@@ -9,7 +9,7 @@ what is tested is the arithmetic and that the context is left as it was.
 
 import { describe, expect, it } from "vitest";
 
-import { anchorShift, correctTextDrawing, textScaleOf, type TextContext } from "./platform";
+import { anchorShift, correctTextDrawing, hostTextScale, textScaleOf, type TextContext } from "./platform";
 
 class FakeContext implements TextContext {
   textAlign: CanvasTextAlign = "start";
@@ -99,3 +99,20 @@ describe("the phone's text size", () => {
     expect(textScaleOf(0, true)).toBe(1);
   });
 });
+
+describe("a host's text scale (W9 § 8.8)", () => {
+  it("takes a finite number above zero, held to 0.5…3.5 and rounded like the probe", () => {
+    expect(hostTextScale(1)).toBe(1);
+    expect(hostTextScale(1.3)).toBe(1.3);
+    expect(hostTextScale(1.234)).toBe(1.23);
+    expect(hostTextScale(0.2)).toBe(0.5);
+    expect(hostTextScale(9)).toBe(3.5);
+  });
+
+  it("refuses anything else, so the frame keeps what it had", () => {
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "1.3", null, undefined, {}, [1.3], true]) {
+      expect(hostTextScale(value), String(value)).toBeUndefined();
+    }
+  });
+});
+

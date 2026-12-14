@@ -46,6 +46,8 @@ export interface SpiralSummaryInput {
   /**
    * One line for a card or a push, or one per language (`{ uk, ru, en }`)
    * so each reader sees their own. Keep it short; it is shown unexpanded.
+   * It never names whoever made the move: the room list and the push put
+   * the sender's name first themselves («Оля: кнопку натиснуто · 3»).
    */
   readonly line?: SpiralLine;
   /** When something expires. The host renders the countdown, so it stays live. */

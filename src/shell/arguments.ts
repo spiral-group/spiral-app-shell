@@ -96,10 +96,13 @@ const checkOperation = (value: unknown, nested = false): string | undefined => {
       return undefined;
     case "incr":
       // Not merely "a number": NaN and the infinities survive `typeof` and
-      // then poison every later fold, on every client, permanently.
-      return typeof body["by"] === "number" && Number.isFinite(body["by"])
+      // then poison every later fold, on every client, permanently. And not
+      // a fraction or an integer past ±(2^53−1) either: no reader takes an
+      // action holding one (the number rule, W9 § 6.8), and a delta cannot
+      // travel as text the way a stored value does.
+      return typeof body["by"] === "number" && Number.isSafeInteger(body["by"])
         ? undefined
-        : "incr needs a finite number to add";
+        : "incr needs a finite whole number within ±(2^53−1) to add";
     case "listAppend":
       return "item" in body ? undefined : "listAppend needs an item";
     case "listRemove":
@@ -176,6 +179,34 @@ const checkSummary = (value: unknown): string | undefined => {
 };
 
 /**
+ * THE NUMBER RULE (2026-12-02, W9 § 6.8, AD68): every reader, iOS and
+ * Android, takes an action whose content holds a number that is not an
+ * integer within ±(2^53−1) as no action at all. The SDK sends any other
+ * number as tagged text (`encodeFloats`), so an honest post never meets
+ * this; a frame that writes to the port by hand does, here, rather than as
+ * a write that every phone then ignores. `-0` too: canonical JSON has none.
+ *
+ * A walk with its own stack, not recursion: the frame decides how deep the
+ * value is.
+ */
+const checkNumbers = (args: Record<string, unknown>): string | undefined => {
+  const stack: unknown[] = [args["op"], args["summary"]];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (typeof value === "number") {
+      if (!Number.isSafeInteger(value) || Object.is(value, -0)) {
+        return `a number in an action must be a whole number within ±(2^53−1), saw ${Object.is(value, -0) ? "-0" : value}; the SDK sends any other as text`;
+      }
+    } else if (Array.isArray(value)) {
+      for (const inner of value) stack.push(inner);
+    } else if (isObject(value)) {
+      for (const inner of Object.values(value)) stack.push(inner);
+    }
+  }
+  return undefined;
+};
+
+/**
  * Check `args` for `method`.
  *
  * Returns a reason to refuse, or `undefined` when the shape is serviceable.
@@ -187,7 +218,7 @@ export const checkArguments = (method: SpiralMethod, args: unknown): string | un
   switch (method) {
     case "state.shared.write": {
       if (!isObject(args)) return "state.shared.write needs an object";
-      return checkOperation(args["op"]) ?? checkSummary(args["summary"]);
+      return checkOperation(args["op"]) ?? checkSummary(args["summary"]) ?? checkNumbers(args);
     }
 
     // The phone's own corner of the post (§ 5.78): replaced whole, an object,

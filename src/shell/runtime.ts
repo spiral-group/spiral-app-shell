@@ -29,6 +29,7 @@ import {
   type SpiralMethod,
   type SpiralPush,
   type SpiralReply,
+  WRITES,
 } from "./protocol";
 import type { HostTransport } from "./transport";
 
@@ -50,6 +51,8 @@ export interface AppRuntimeOptions {
   readonly viewerId: string;
   /** The app's language, primary subtag; see `SpiralInit.language`. */
   readonly language?: string;
+  /** The host's text scale, if it sends one; see `SpiralInit.textScale`. */
+  readonly textScale?: number;
   readonly transport: HostTransport;
   /** Where the iframe is mounted. Owned by the caller. */
   readonly container: HTMLElement;
@@ -65,13 +68,59 @@ export interface AppRuntimeOptions {
  */
 const PAINT_TIMEOUT_MS = 5_000;
 
+/**
+ * How long the handshake waits for the post's state, counted from the mount.
+ *
+ * The read runs while the frame's document loads, so a host that already
+ * has the state costs nothing. One still reading — a post nobody here has
+ * opened, its history on its way — gets this long; after it the frame
+ * starts without the state, as it always did, rather than stay blank. On a
+ * phone the host's cover stays on the post until its own verdict anyway.
+ * Short of the host's mount bound (8 s on iOS) together with the paint
+ * timeout, which starts only once the frame has been handed its state.
+ */
+export const OPENING_STATE_BUDGET_MS = 2_500;
+
+/**
+ * The pushes kept for a frame that has no port yet. A kind the shell does not
+ * know is dropped there rather than kept: it could only grow the buffer, and
+ * after the handshake it reaches the post, which ignores it.
+ */
+const EARLY_PUSH_KINDS: readonly string[] = ["viewport.changed", "teardown"];
+
+/**
+ * How many pushes a frame that has no port yet keeps, the oldest dropped
+ * first. A frame loads in well under a second, so a few viewport changes are
+ * all a host has reason to send meanwhile; this only bounds one that sends
+ * more.
+ */
+export const EARLY_PUSHES_MAX = 8;
+
+/** What `spiral-init` carries of the post's state (see `SpiralInit`). */
+type OpeningState = Pick<SpiralInit, "sharedState" | "privateState" | "members" | "time">;
+
 export class AppRuntime {
   private iframe: HTMLIFrameElement | undefined;
   private port: MessagePort | undefined;
+  /** The app's requests waiting for the host. */
   private inFlight = 0;
+  /** Of `inFlight`, the writes: capped below it, so reads keep room. */
+  private inFlightWrites = 0;
   private destroyed = false;
   private sawRuntimeBoot = false;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** The post's state as the host answered it, asked for at mount. */
+  private opening: Promise<OpeningState> = Promise.resolve({});
+  /**
+   * What the host pushed before the frame had its port: delivered after
+   * `spiral-init`, in order. Dropped, an expanded post laid itself out as a
+   * row, because its `viewport.changed` came while the frame was loading.
+   * Not a state or a roster: the handshake and the SDK's first read carry
+   * newer ones, and an older push the SDK adopted would step the post back.
+   * Only the kinds in `EARLY_PUSH_KINDS`, at most `EARLY_PUSHES_MAX` of
+   * them, the oldest dropped first.
+   */
+  private early: SpiralPush[] = [];
 
   /**
    * Resolves when the app has drawn, or when waiting stops being reasonable.
@@ -118,7 +167,11 @@ export class AppRuntime {
       "border:0;width:100%;height:100%;display:block;background:transparent";
     iframe.src = this.options.documentUrl;
 
-    iframe.addEventListener("load", () => this.handshake(iframe), { once: true });
+    // Asked BEFORE the frame exists, so the host's read runs while the
+    // document loads, and the handshake usually finds the answer waiting.
+    this.opening = this.readOpeningState();
+
+    iframe.addEventListener("load", () => void this.handshake(iframe), { once: true });
     iframe.addEventListener("error", () =>
       this.options.onError?.("the artifact frame failed to load"),
     );
@@ -163,9 +216,77 @@ export class AppRuntime {
     this.sawRuntimeBoot = true;
   };
 
-  private handshake(iframe: HTMLIFrameElement): void {
+  /**
+   * The post's state, from the host, for the handshake to carry.
+   *
+   * The same reads the SDK makes, answered by the same host code, so the
+   * host's rules hold unchanged: a state it cannot vouch for is refused and
+   * not carried. Each read stands alone: one the host answered in time goes
+   * even if the other did not. Nothing here throws; a read that fails or is
+   * late is simply absent, and the post reads it itself as before.
+   */
+  private readOpeningState(): Promise<OpeningState> {
+    let budget: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      budget = setTimeout(() => {
+        if (budget !== undefined) this.timers.delete(budget);
+        resolve(undefined);
+      }, OPENING_STATE_BUDGET_MS);
+      this.timers.add(budget);
+    });
+
+    const ask = async (method: SpiralMethod): Promise<unknown> => {
+      if (!this.options.capabilities.includes(method)) return undefined;
+      try {
+        const raw = await this.withTimeout(this.options.transport.call(method, null, false));
+        const reply = this.decodeHostReply("opening", raw);
+        return reply.ok && reply.data !== null ? reply.data : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const inTime = (asking: Promise<unknown>): Promise<unknown> => Promise.race([asking, late]);
+    // The clock is stamped with this machine's clock the moment it answers,
+    // not when the handshake goes: the frame turns the pair into an offset.
+    const clock = ask("time.read").then((data) =>
+      typeof data === "object" && data !== null && !Array.isArray(data) ? { ...data, at: Date.now() } : undefined,
+    );
+    // The roster never holds the handshake: it goes only if its answer is
+    // already in when the state, the private corner and the clock are, and
+    // otherwise the post reads it itself, as it always did. A host that has
+    // to build or fetch it must not cost the state its first paint.
+    let roster: unknown;
+    void ask("members.basic.read").then((data) => {
+      roster = data;
+    });
+
+    return Promise.all([
+      inTime(ask("state.shared.read")),
+      inTime(ask("state.private.read")),
+      inTime(clock),
+    ]).then(([shared, kept, time]) => {
+      if (budget !== undefined) {
+        clearTimeout(budget);
+        this.timers.delete(budget);
+      }
+      return {
+        ...(shared !== undefined ? { sharedState: shared } : {}),
+        ...(kept !== undefined ? { privateState: kept } : {}),
+        ...(roster !== undefined ? { members: roster } : {}),
+        ...(time !== undefined ? { time } : {}),
+      };
+    });
+  }
+
+  private async handshake(iframe: HTMLIFrameElement): Promise<void> {
     if (this.destroyed) return;
-    console.info("[spiral-shell] frame loaded, sending spiral-init");
+    // Hands the frame its state with the port, so its first render has it.
+    const opening = await this.opening;
+    if (this.destroyed) return;
+    console.info(
+      "[spiral-shell] frame loaded, sending spiral-init",
+      opening.sharedState === undefined ? "without the state" : "with the state",
+    );
 
     const channel = new MessageChannel();
     this.port = channel.port1;
@@ -180,12 +301,18 @@ export class AppRuntime {
       runtimeVersion: this.options.runtimeVersion,
       viewerId: this.options.viewerId,
       ...(this.options.language ? { language: this.options.language } : {}),
+      ...(typeof this.options.textScale === "number" ? { textScale: this.options.textScale } : {}),
+      ...opening,
     };
 
     // `"*"` is correct and unavoidable: the frame's origin is opaque, so
     // there is no specific origin to target. Handing over port2 is what
     // makes this the app's ONLY channel out.
     iframe.contentWindow?.postMessage(init, "*", [channel.port2]);
+    // What came while the frame loaded, after the handshake and in order: it
+    // waits in the port until the frame starts it.
+    for (const message of this.early) this.port.postMessage(message);
+    this.early = [];
 
     // Waiting for a paint cannot be waiting for ever: the host covers the post
     // until this settles, and an app that never reports should arrive late
@@ -260,7 +387,13 @@ export class AppRuntime {
       return;
     }
 
-    if (this.inFlight >= LIMITS.maxInFlight) {
+    const write = WRITES.includes(parsed.method);
+    if (write && this.inFlightWrites >= LIMITS.maxInFlightWrites) {
+      // A write holds its slot up to `writeTimeoutMs`: slow sends must not
+      // take the slots a post's reads need.
+      this.reply(failure(parsed.id, "rejected", "too many writes in flight"));
+      return;
+    } else if (this.inFlight >= LIMITS.maxInFlight) {
       this.reply(failure(parsed.id, "rejected", "too many requests in flight"));
       return;
     }
@@ -280,17 +413,18 @@ export class AppRuntime {
       return;
     }
 
-    this.inFlight += 1;
     try {
+      // Counted (`inFlight`, and `inFlightWrites` for a write) from here
+      // until it is answered or given up on.
       const rawReply = await this.withTimeout(
         this.options.transport.call(parsed.method, parsed.args, parsed.userActivation),
+        write,
+        true,
       );
       this.reply(this.decodeHostReply(parsed.id, rawReply));
     } catch (error) {
       const message = error instanceof Error ? error.message : "host call failed";
       this.reply(failure(parsed.id, "unavailable", message));
-    } finally {
-      this.inFlight -= 1;
     }
   }
 
@@ -309,7 +443,7 @@ export class AppRuntime {
       const message = parsed["message"];
       return failure(
         id,
-        code === "conflict" || code === "gone" || code === "rejected" ? code : "unavailable",
+        code === "conflict" || code === "gone" || code === "rejected" || code === "full" ? code : "unavailable",
         typeof message === "string" ? message : "host refused the request",
       );
     } catch {
@@ -317,24 +451,50 @@ export class AppRuntime {
     }
   }
 
-  private withTimeout<T>(promise: Promise<T>): Promise<T> {
+  /**
+   * The host's answer, or `unavailable` once it is late.
+   *
+   * Late is `LIMITS.requestTimeoutMs`, or `LIMITS.writeTimeoutMs` for a
+   * write: the host answers a write only once the send returns, encryption
+   * and key claims included. A write the host refuses (a security change in
+   * the room among them) is answered `rejected` at once, like any refusal.
+   *
+   * `counted` is an app's request: it holds a slot, `inFlight` (and, for a
+   * write, `inFlightWrites`), until it is answered or given up on.
+   */
+  private withTimeout<T>(promise: Promise<T>, write = false, counted = false): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      let finished = false;
+      const count = (delta: number): void => {
+        if (!counted) return;
+        this.inFlight += delta;
+        if (write) this.inFlightWrites += delta;
+      };
+      /** Answered or given up on, once: frees its slot. False if it already was. */
+      const finish = (): boolean => {
+        if (finished) return false;
+        finished = true;
+        clearTimeout(timer);
         this.timers.delete(timer);
-        reject(new Error("host did not answer in time"));
-      }, LIMITS.requestTimeoutMs);
+        count(-1);
+        return true;
+      };
+
+      count(1);
+      const timer = setTimeout(
+        () => {
+          if (finish()) reject(new Error("host did not answer in time"));
+        },
+        write ? LIMITS.writeTimeoutMs : LIMITS.requestTimeoutMs,
+      );
       this.timers.add(timer);
 
       promise.then(
         (value) => {
-          clearTimeout(timer);
-          this.timers.delete(timer);
-          resolve(value);
+          if (finish()) resolve(value);
         },
         (error: unknown) => {
-          clearTimeout(timer);
-          this.timers.delete(timer);
-          reject(error instanceof Error ? error : new Error(String(error)));
+          if (finish()) reject(error instanceof Error ? error : new Error(String(error)));
         },
       );
     });
@@ -348,7 +508,13 @@ export class AppRuntime {
   /** Unsolicited shell -> app message (state changed, teardown warning). */
   push(message: SpiralPush): void {
     if (this.destroyed) return;
-    this.port?.postMessage(message);
+    if (this.port === undefined) {
+      if (!EARLY_PUSH_KINDS.includes(message.kind)) return;
+      this.early.push(message);
+      if (this.early.length > EARLY_PUSHES_MAX) this.early.shift();
+      return;
+    }
+    this.port.postMessage(message);
   }
 
   /**
@@ -364,6 +530,7 @@ export class AppRuntime {
 
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+    this.early = [];
 
     // SETTLE THE PROMISE. The timers just cleared are the escape hatch that
     // `painted` promises to carry, so clearing them without settling leaves a

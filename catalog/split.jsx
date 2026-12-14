@@ -6,9 +6,9 @@ import { Scene, Text, Counter, Input, Row, Stack } from "@spiral/ui";
 // currency is the room's, not the reader's: the bill is one bill.
 const CURRENCY = "₴";
 const WORDS = {
-  uk: { locale: "uk-UA", title: "Розділити рахунок", amount: "Сума рахунку", people: "Людей", tip: "Чайові %", each: "З кожного", receipt: "Чек", total: (t, tip) => `Разом ${t} · чайові ${tip}`, line: (e, p, t) => `По ${e} з кожного (${p} ос., чайові ${t}%)` },
-  ru: { locale: "ru-RU", title: "Разделить счёт", amount: "Сумма счёта", people: "Человек", tip: "Чаевые %", each: "С каждого", receipt: "Чек", total: (t, tip) => `Итого ${t} · чаевые ${tip}`, line: (e, p, t) => `По ${e} с каждого (${p} чел., чаевые ${t}%)` },
-  en: { locale: "en-US", title: "Split the bill", amount: "Bill amount", people: "People", tip: "Tip %", each: "Each", receipt: "Receipt", total: (t, tip) => `Total ${t} · tip ${tip}`, line: (e, p, t) => `${e} each (${p === 1 ? "1 person" : `${p} people`}, ${t}% tip)` },
+  uk: { locale: "uk-UA", title: "Розділити рахунок", amount: "Сума рахунку", people: "Людей", tip: "Чайові %", each: "З кожного", receipt: "Чек", total: (t, tip) => `Разом ${t} · чайові ${tip}`, line: (e, p, t) => `По ${e} з кожного (${p} ос., чайові ${t}%)`, failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { locale: "ru-RU", title: "Разделить счёт", amount: "Сумма счёта", people: "Человек", tip: "Чаевые %", each: "С каждого", receipt: "Чек", total: (t, tip) => `Итого ${t} · чаевые ${tip}`, line: (e, p, t) => `По ${e} с каждого (${p} чел., чаевые ${t}%)`, failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { locale: "en-US", title: "Split the bill", amount: "Bill amount", people: "People", tip: "Tip %", each: "Each", receipt: "Receipt", total: (t, tip) => `Total ${t} · tip ${tip}`, line: (e, p, t) => `${e} each (${p === 1 ? "1 person" : `${p} people`}, ${t}% tip)`, failed: "Couldn't save that — try again" },
 };
 
 // The viewer's language — or, from a runtime older than the host saying it,
@@ -87,11 +87,19 @@ export default function App() {
   // What is being typed counts at once, on this phone; the room hears it
   // when it settles.
   const sum = draft !== null ? parse(draft) : amount;
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
 
   const write = (key, value, next) => {
     const a = next.amount ?? sum, p = next.people ?? people, t = next.tip ?? tip;
     const e = p > 0 ? (a * (1 + t / 100)) / p : 0;
-    apply({ set: { path: key, value } }, summary({ line: every((w) => w.line(money(w, e), p, t)) }));
+    wrote(apply({ set: { path: key, value } }, summary({ line: every((w) => w.line(money(w, e), p, t)) })));
   };
 
   const commit = () => {
@@ -159,7 +167,7 @@ export default function App() {
             <small>{w.each}</small>
             <span className="sp-big"><span key={eachText}>{eachText}</span></span>
           </div>
-          <div className="sp-sum">{w.total(money(w, total), money(w, total - sum))}</div>
+          <div className="sp-sum">{failed ? w.failed : w.total(money(w, total), money(w, total - sum))}</div>
         </div>
       </Stack>
     </Scene>

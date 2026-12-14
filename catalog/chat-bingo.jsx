@@ -23,16 +23,19 @@ const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8],
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
-    title: "Бінго чату", hint: "Сталося в чаті — торкніться клітинки", call: "Бінго!", won: (n) => `${n} кричить «Бінго!»`, youWon: "Бінго! Ви перші", again: "Нові картки", fresh: "Нові картки — стежте за чатом",
-    free: "Вільна", on: "позначено", off: "не позначено", near: (n) => `${n}: лишилась одна клітинка`, progress: (n, k) => `${n} · ${k}/9`, room: "Картки кімнати", yours: "Ваша картка",
+    failed: "Не вдалося записати — спробуйте ще раз",
+    title: "Бінго чату", hint: "Сталося в чаті — торкніться клітинки", call: "Бінго!", won: (n) => `${n} кричить «Бінго!»`, shout: "«Бінго!»", youWon: "Бінго! Ви перші", again: "Нові картки", fresh: "Нові картки — стежте за чатом",
+    free: "Вільна", on: "позначено", off: "не позначено", near: "лишилась одна клітинка", progress: (n, k) => `${n} · ${k}/9`, room: "Картки кімнати", yours: "Ваша картка",
   },
   ru: {
-    title: "Бинго чата", hint: "Случилось в чате — коснитесь клетки", call: "Бинго!", won: (n) => `${n} кричит «Бинго!»`, youWon: "Бинго! Вы первые", again: "Новые карточки", fresh: "Новые карточки — следите за чатом",
-    free: "Свободная", on: "отмечено", off: "не отмечено", near: (n) => `${n}: осталась одна клетка`, progress: (n, k) => `${n} · ${k}/9`, room: "Карточки комнаты", yours: "Ваша карточка",
+    failed: "Не удалось записать — попробуйте ещё раз",
+    title: "Бинго чата", hint: "Случилось в чате — коснитесь клетки", call: "Бинго!", won: (n) => `${n} кричит «Бинго!»`, shout: "«Бинго!»", youWon: "Бинго! Вы первые", again: "Новые карточки", fresh: "Новые карточки — следите за чатом",
+    free: "Свободная", on: "отмечено", off: "не отмечено", near: "осталась одна клетка", progress: (n, k) => `${n} · ${k}/9`, room: "Карточки комнаты", yours: "Ваша карточка",
   },
   en: {
-    title: "Chat bingo", hint: "Happened in the chat? Tap the square", call: "Bingo!", won: (n) => `${n} calls Bingo!`, youWon: "Bingo! You're first", again: "New cards", fresh: "New cards — watch the chat",
-    free: "Free", on: "marked", off: "not marked", near: (n) => `${n} is one square away`, progress: (n, k) => `${n} · ${k}/9`, room: "The room's cards", yours: "Your card",
+    failed: "Couldn't save that — try again",
+    title: "Chat bingo", hint: "Happened in the chat? Tap the square", call: "Bingo!", won: (n) => `${n} calls Bingo!`, shout: "called Bingo!", youWon: "Bingo! You're first", again: "New cards", fresh: "New cards — watch the chat",
+    free: "Free", on: "marked", off: "not marked", near: "one square away", progress: (n, k) => `${n} · ${k}/9`, room: "The room's cards", yours: "Your card",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -127,6 +130,14 @@ export default function App() {
   const l = 1 + LANGUAGES.indexOf(WORDS[language()] ? language() : "en");
   const [state, apply] = useSharedState();
   const [mine, setMine] = useOwnState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const members = useRoomMembers();
   const sound = useSound();
   const haptic = useHaptic();
@@ -166,18 +177,18 @@ export default function App() {
     // One square from a line says so on the card, once: the room plays better
     // knowing someone is close.
     const close = on && !lineOf(next) && !lineOf(mask) && LINES.some((row) => row.filter((c) => !has(next, c)).length === 1) && !LINES.some((row) => row.filter((c) => !has(mask, c)).length === 1);
-    setMine("card", { g: game, m: next }, close ? summary({ line: every((w) => w.near(first(me))) }) : undefined);
+    wrote(setMine("card", { g: game, m: next }, close ? summary({ line: every((w) => w.near) }) : undefined));
   };
 
   const call = () => {
     if (!line || won || !members) return;
     const others = (members ?? []).map((m) => m.userId).filter((id) => id !== me);
-    apply({ setIfAbsent: { path: "won", value: { g: game, by: me } } }, summary({ line: every((w) => w.won(first(me))), result: others }));
+    wrote(apply({ setIfAbsent: { path: "won", value: { g: game, by: me } } }, summary({ line: every((w) => w.shout), result: others })));
   };
 
   const again = () => {
     haptic("medium");
-    apply({ batch: { ops: [{ set: { path: "game", value: game + 1 } }, { del: { path: "won" } }] } }, summary({ line: every((w) => w.fresh) }));
+    wrote(apply({ batch: { ops: [{ set: { path: "game", value: game + 1 } }, { del: { path: "won" } }] } }, summary({ line: every((w) => w.fresh) })));
   };
 
   // ---- motion ---------------------------------------------------------------
@@ -228,13 +239,16 @@ export default function App() {
           </div>
         </div>
         <div className="bg-foot">
-          {won ? (
-            <Button key="again" onPress={again} disabled={settling}>{w.again}</Button>
-          ) : line ? (
-            <div className="bg-call" style={{ display: "grid" }}><Button key="call" onPress={call} disabled={!members}>{w.call}</Button></div>
-          ) : (
-            <div className="bg-say">{w.hint}</div>
-          )}
+          {(() => {
+            const button = won ? (
+              <Button key="again" onPress={again} disabled={settling}>{w.again}</Button>
+            ) : line ? (
+              <div className="bg-call" style={{ display: "grid" }}><Button key="call" onPress={call} disabled={!members}>{w.call}</Button></div>
+            ) : null;
+            // A refused write is said beside the button, which stays for the retry.
+            if (button && failed) return <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><div className="bg-say" style={{ flex: 1, minWidth: 0 }}>{w.failed}</div>{button}</div>;
+            return button ?? <div className="bg-say">{failed ? w.failed : w.hint}</div>;
+          })()}
         </div>
         <Only in="expanded">
           <div className="bg-say">{w.room}</div>

@@ -1,6 +1,6 @@
 {
   "name": "spiral-app-shell",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Trusted shell + runtime for Spiral Interactive Posts (Brief 0066, ADR-0007)",
@@ -19,11 +19,14 @@
     "test": "node scripts/check-capabilities.mjs && vitest run",
     "check:capabilities": "node scripts/check-capabilities.mjs",
     "verify:layout": "vitest run --config vitest.browser.config.ts",
+    "verify:host": "vitest run --config vitest.host.config.ts",
     "verify:play": "SPIRAL_RULER=1 pnpm build && pnpm catalog:pack && vitest run --config vitest.play.config.ts",
     "verify:layout:baseline": "node scripts/layout-baseline.mjs",
     "tokens": "node scripts/build-tokens.mjs",
     "pack:artifacts": "node --experimental-strip-types scripts/pack-artifacts.mjs",
-    "catalog:pack": "node --experimental-strip-types scripts/catalog-pack.mjs"
+    "catalog:pack": "node --experimental-strip-types scripts/catalog-pack.mjs",
+    "build:web-player": "node scripts/build-web-player.mjs",
+    "web-player:serve": "node scripts/serve-web-player.mjs"
   },
   "dependencies": {
     "es-module-lexer": "^3.0.2",

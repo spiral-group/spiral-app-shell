@@ -12,40 +12,43 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     ship: "корабель", water: "вода",
-    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (b) => `звільнено місце: ${b}`, sure: "Точно? Партія закінчиться", left: "місце звільнено", call: (n) => `Покликати: ${n}`, called: (b) => `запрошення до гри: ${b}`,
     title: "Морський бій", waitsFor: (n) => `${n} чекає на суперника`, setup: "Розставте флот", shuffle: "Перемішати", ready: "До бою!", fleetReady: "Флот на позиціях",
     waitFleet: (n) => `${n} ще розставляє флот`, waitPlayer: "Чекаємо на суперника", yourShot: "Ваш постріл", theirShot: (n) => `Стріляє ${n}`,
     won: "Ви перемогли!", lost: (n) => `${n} перемагає`, wins: (n) => `${n} перемагає!`,
     score: (a, b) => `Влучань ${a}/${CELLS} · по вас ${b}/${CELLS}`, cols: "АБВГДЕЖЗ",
-    fired: (n, c) => `${n} стріляє: ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "мимо", hit: "влучання!", sunk: "потоплено!" },
+    fired: (n, c) => `${n} стріляє: ${c}`, fire: (c) => `постріл: ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "мимо", hit: "влучання!", sunk: "потоплено!" },
     mineHit: (c, r) => `${c} — ${r} Стріляйте ще`, mineMiss: (c) => `${c} — мимо`, waitAnswer: (c, n) => `${c} — чекаємо на відповідь ${n}`,
     elsewhere: "Ваш флот на іншому телефоні — відкрийте пост там", cheat: (n) => `${n}: відповіді не збігаються з флотом`,
-    newGame: "Нова гра", fresh: "Нова гра · розставляйте флот", onStation: (n) => `${n}: флот на позиціях`, watch: "Двоє грають, решта дивиться",
+    newGame: "Нова гра", fresh: "Нова гра · розставляйте флот", onStation: "флот на позиціях", watch: "Двоє грають, решта дивиться",
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     ship: "корабль", water: "вода",
-    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (b) => `освобождено место: ${b}`, sure: "Точно? Партия закончится", left: "место освобождено", call: (n) => `Позвать: ${n}`, called: (b) => `приглашение в игру: ${b}`,
     title: "Морской бой", waitsFor: (n) => `${n} ждёт соперника`, setup: "Расставьте флот", shuffle: "Перемешать", ready: "В бой!", fleetReady: "Флот на позициях",
     waitFleet: (n) => `${n} ещё расставляет флот`, waitPlayer: "Ждём соперника", yourShot: "Ваш выстрел", theirShot: (n) => `Стреляет ${n}`,
     won: "Вы победили!", lost: (n) => `${n} побеждает`, wins: (n) => `${n} побеждает!`,
     score: (a, b) => `Попаданий ${a}/${CELLS} · по вам ${b}/${CELLS}`, cols: "АБВГДЕЖЗ",
-    fired: (n, c) => `${n} стреляет: ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "мимо", hit: "попадание!", sunk: "потоплен!" },
+    fired: (n, c) => `${n} стреляет: ${c}`, fire: (c) => `выстрел: ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "мимо", hit: "попадание!", sunk: "потоплен!" },
     mineHit: (c, r) => `${c} — ${r} Стреляйте ещё`, mineMiss: (c) => `${c} — мимо`, waitAnswer: (c, n) => `${c} — ждём ответа ${n}`,
     elsewhere: "Ваш флот на другом телефоне — откройте пост там", cheat: (n) => `${n}: ответы не сходятся с флотом`,
-    newGame: "Новая игра", fresh: "Новая игра · расставляйте флот", onStation: (n) => `${n}: флот на позициях`, watch: "Двое играют, остальные смотрят",
+    newGame: "Новая игра", fresh: "Новая игра · расставляйте флот", onStation: "флот на позициях", watch: "Двое играют, остальные смотрят",
   },
   en: {
+    failed: "Couldn't save that — try again",
     ship: "ship", water: "water",
-    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (b) => `freed ${b}'s seat`, sure: "Sure? This ends the game", left: "gave up the seat", call: (n) => `Invite ${n}`, called: (b) => `invited ${b} to play`,
     title: "Sea battle", waitsFor: (n) => `${n} is waiting for an opponent`, setup: "Place your fleet", shuffle: "Shuffle", ready: "Battle!", fleetReady: "Fleet in position",
     waitFleet: (n) => `${n} is placing their fleet`, waitPlayer: "Waiting for an opponent", yourShot: "Your shot", theirShot: (n) => `${n} to fire`,
     won: "You won!", lost: (n) => `${n} wins`, wins: (n) => `${n} wins!`,
     score: (a, b) => `Hits ${a}/${CELLS} · on you ${b}/${CELLS}`, cols: "ABCDEFGH",
-    fired: (n, c) => `${n} fires at ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "miss", hit: "hit!", sunk: "sunk!" },
+    fired: (n, c) => `${n} fires at ${c}`, fire: (c) => `fired at ${c}`, shot: (n, c, r) => `${n} → ${c}: ${r}`, result: { miss: "miss", hit: "hit!", sunk: "sunk!" },
     mineHit: (c, r) => `${c} — ${r} Fire again`, mineMiss: (c) => `${c} — miss`, waitAnswer: (c, n) => `${c} — waiting for ${n}`,
     elsewhere: "Your fleet is on another phone — open the post there", cheat: (n) => `${n}: answers do not match the fleet`,
-    newGame: "New game", fresh: "New game · place your fleets", onStation: (n) => `${n}: fleet in position`, watch: "Two play, the rest watch",
+    newGame: "New game", fresh: "New game · place your fleets", onStation: "fleet in position", watch: "Two play, the rest watch",
   },
 };
 const language = () => Spiral.language ?? String(navigator.language ?? "").slice(0, 2);
@@ -150,7 +153,7 @@ const partsOf = (ships) => {
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
 // way ends with the seat, so the first tap only asks.
-function SeatTools({ w, seats, members, free, live, onLeave }) {
+function SeatTools({ w, seats, members, free, live, onLeave, wrote }) {
   const [sure, setSure] = useState(false);
   const [called, setCalled] = useState([]);
   const sound = useSound();
@@ -158,10 +161,10 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
   const me = Spiral.viewer;
   if (!seats.mine) return null;
   const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
-  const myName = shortName(members?.find((m) => m.userId === me));
   const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
   const call = (m) => {
-    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    // Refused, nobody was called: their button comes back.
+    Promise.resolve(wrote(seats.invite(free, m.userId, every((w) => w.called(shortName(m)))))).catch(() => setCalled((ids) => ids.filter((id) => id !== m.userId)));
     setCalled((ids) => [...ids, m.userId]);
     sound("pick");
     haptic("light");
@@ -173,7 +176,7 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
       return;
     }
     onLeave();
-    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    wrote(seats.leave(summary({ line: every((w) => w.left), mention: Object.values(seats.who).filter((id) => id !== me) })));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -207,7 +210,7 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
       haptic("warning");
       return;
     }
-    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -215,9 +218,32 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
   return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
 }
 
+// The head's title, or a refused write said in its place: two lines of the
+// kit's small text over the title, which stays there unseen, so the head
+// keeps its height and nothing below it moves.
+const Titled = ({ line, style, children }) => (
+  <Text variant="title" truncate style={line ? { ...style, position: "relative", overflow: "visible" } : style}>
+    {line ? (
+      <>
+        <span aria-hidden="true" style={{ display: "block", visibility: "hidden", overflow: "hidden", textOverflow: "ellipsis" }}>{children}</span>
+        <span style={{ position: "absolute", left: 0, right: style?.paddingRight ?? 0, top: "50%", transform: "translateY(-50%)", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", whiteSpace: "normal", fontSize: "calc(clamp(11px, 4cqmin, 14px) * var(--s-type, 1))", lineHeight: 1.1, fontWeight: 650, letterSpacing: 0 }}>{line}</span>
+      </>
+    ) : children}
+  </Text>
+);
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
   // When the game last moved: what `FreeSeat` counts from.
@@ -283,7 +309,8 @@ export default function App() {
     const beaten = results.filter((r) => r !== "miss").length === CELLS;
     const line = every((w) => (beaten ? w.wins(first(them)) : w.shot(first(them), cellIn(w, latest.c), w.result[result])));
     const told = beaten ? { result: them } : result !== "miss" ? { turn: them } : {};
-    apply({ batch: { ops: [...ops, stamp] } }, summary({ line, ...told }))
+    // The phone's own answer, not a move: a refusal is tried again, quietly.
+    put({ batch: { ops: [...ops, stamp] } }, summary({ line, ...told }))
       .catch(() => { answering.current = ""; });
     sound(result === "miss" ? "tick" : "lose");
     if (result !== "miss") haptic("warning");
@@ -357,19 +384,22 @@ export default function App() {
     haptic("medium");
     sound("pop");
     let side = mySide;
-    if (!side) {
-      side = !seats.who.A ? "A" : "B";
-      await seats.sit(side);
-    }
-    apply(stamp)?.catch?.(() => {});
-    await fleet.seal(draft, summary({ line: every((w) => w.onStation(first(me))), ...seats.ping(other(side)) }));
+    // A refused seat or fleet is said in the head; the fleet stays to launch.
+    try {
+      if (!side) {
+        side = !seats.who.A ? "A" : "B";
+        await wrote(seats.sit(side));
+      }
+      put(stamp)?.catch?.(() => {});
+      await wrote(fleet.seal(draft, summary({ line: every((w) => w.onStation), ...seats.ping(other(side)) })));
+    } catch { /* said */ }
   };
 
   const fire = (c) => {
     if (!battle || winner || !mySide || turn !== mySide || !them) return;
     if (shotsBy(me).some((s) => s.c === c)) return;
     apply({ batch: { ops: [{ listAppend: { path: "shots", item: { id: Math.random().toString(36).slice(2, 8), g: game, by: me, c } } }, stamp] } },
-      summary({ line: every((w) => w.fired(first(me), cellIn(w, c))), turn: them }));
+      summary({ line: every((w) => w.fire(cellIn(w, c))), turn: them }));
     setHold(null);
     sound("tap");
     haptic("light");
@@ -484,6 +514,15 @@ export default function App() {
     : setup ? (mySide || (!seats.who.A && !seats.who.B) ? w.setup : !seats.full ? w.waitsFor(first(seats.who.A ?? seats.who.B)) : w.title)
     : !battle ? w.fleetReady
     : myTurn || pending?.by === me ? w.yourShot : w.theirShot(first(seats.who[firingSide]));
+  // The line stays while the head says what it said when the write was
+  // turned away: a move, a turn or a result coming in takes it off.
+  const failedAt = useRef(null);
+  const refused = failed && (failedAt.current === null || failedAt.current === title);
+  useEffect(() => {
+    if (!failed) failedAt.current = null;
+    else if (failedAt.current === null) failedAt.current = title;
+    else if (failedAt.current !== title) setFailed(false);
+  }, [failed, title]);
   const status = liar ? w.cheat(first(liar))
     : sealedHere && !mine && !winner && battle ? w.elsewhere
     : !battle && sealedHere ? (them ? w.waitFleet(first(them)) : w.waitPlayer)
@@ -528,7 +567,7 @@ export default function App() {
     <Scene theme="arcade" bg="radial-gradient(120% 80% at 50% 0%, #0e3a5c, #071a2e 70%)">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" truncate>{title}</Text>
+        <Titled line={refused ? w.failed : null}>{title}</Titled>
         <Board cols={N} style={BOARD}>{shown.map((x, i) => cell(x, i, myTurn && !showingMine && !x.mark))}</Board>
         {setup ? (
           <Row between>
@@ -549,7 +588,7 @@ export default function App() {
         <Only in="expanded">
           <Meta>{seats.who.A ? first(seats.who.A) : "—"} {hitsA}/{CELLS} · {seats.who.B ? first(seats.who.B) : "—"} {hitsB}/{CELLS}</Meta>
           <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
-          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={battle && !winner} onLeave={clear} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={battle && !winner} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>
     </Scene>

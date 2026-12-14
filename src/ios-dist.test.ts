@@ -124,6 +124,13 @@ describe("ios/Sources/dist", () => {
     expect(read("runtime-v1-compile.js")).toMatch(/disableESTransforms/);
   });
 
+  it("guards against popups before any post code runs (AD68 (3), 1.0.4 hardening)", () => {
+    // The guard's own type list and the picker it closes; a dist built before it has neither.
+    const bootstrap = read("runtime-v1-bootstrap.js");
+    expect(bootstrap).toContain("datetime-local");
+    expect(bootstrap).toContain("showPicker");
+  });
+
   it("is minified", () => {
     for (const file of files.filter((f) => f.endsWith(".js"))) {
       const text = read(file);

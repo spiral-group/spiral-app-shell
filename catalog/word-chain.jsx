@@ -11,20 +11,20 @@ const WAIT_MS = 60 * 60_000; // how long a chain waits before its last writer ma
 const WORDS = {
   uk: {
     title: "Ланцюжок слів", any: "Перше слово — будь-яке", next: "Слово на літеру", word: "Ваше слово", send: "Далі", wait: "Тепер хтось інший", none: "Ланцюжок порожній",
-    needs: (c) => `Потрібне слово на «${c}»`, used: "Це слово вже було", bad: "Лише літери, мінімум дві", said: (n, s) => `${n}: ${s}`, links: (n) => `${n} ${slavic(n, "ланка", "ланки", "ланок")}`,
-    notWord: "Такого слова нема", struck: (n, s) => `${n}: «${s}» — не слово`, giveUp: "Здаюся", sure: "Точно? Ланцюжок закінчиться", ended: (n, k) => `${n} здається · ${k}`, full: (k) => `Ланцюжок завершено · ${k}`,
+    needs: (c) => `Потрібне слово на «${c}»`, used: "Це слово вже було", bad: "Лише літери, мінімум дві", said: (s) => `«${s}»`, links: (n) => `${n} ${slavic(n, "ланка", "ланки", "ланок")}`,
+    notWord: "Такого слова нема", struck: (s) => `«${s}» — не слово`, giveUp: "Здаюся", sure: "Точно? Ланцюжок закінчиться", ended: (n, k) => `${n} здається · ${k}`, quit: (k) => `здаюся · ${k}`, full: (k) => `Ланцюжок завершено · ${k}`,
     again: "Новий ланцюжок", fresh: "Новий ланцюжок — перше слово будь-яке", best: (k) => `Рекорд кімнати: ${k}`, last: (n) => `Останнє слово: ${n}`, most: (n, k) => `Найбільше слів: ${n} · ${k}`, rule: "Кожне слово починається з останньої літери попереднього", failed: "Не вдалося записати — спробуйте ще раз",
   },
   ru: {
     title: "Цепочка слов", any: "Первое слово — любое", next: "Слово на букву", word: "Ваше слово", send: "Дальше", wait: "Теперь кто-то другой", none: "Цепочка пуста",
-    needs: (c) => `Нужно слово на «${c}»`, used: "Это слово уже было", bad: "Только буквы, минимум две", said: (n, s) => `${n}: ${s}`, links: (n) => `${n} ${slavic(n, "звено", "звена", "звеньев")}`,
-    notWord: "Такого слова нет", struck: (n, s) => `${n}: «${s}» — не слово`, giveUp: "Сдаюсь", sure: "Точно? Цепочка закончится", ended: (n, k) => `${n} сдаётся · ${k}`, full: (k) => `Цепочка завершена · ${k}`,
+    needs: (c) => `Нужно слово на «${c}»`, used: "Это слово уже было", bad: "Только буквы, минимум две", said: (s) => `«${s}»`, links: (n) => `${n} ${slavic(n, "звено", "звена", "звеньев")}`,
+    notWord: "Такого слова нет", struck: (s) => `«${s}» — не слово`, giveUp: "Сдаюсь", sure: "Точно? Цепочка закончится", ended: (n, k) => `${n} сдаётся · ${k}`, quit: (k) => `сдаюсь · ${k}`, full: (k) => `Цепочка завершена · ${k}`,
     again: "Новая цепочка", fresh: "Новая цепочка — первое слово любое", best: (k) => `Рекорд комнаты: ${k}`, last: (n) => `Последнее слово: ${n}`, most: (n, k) => `Больше всех слов: ${n} · ${k}`, rule: "Каждое слово начинается с последней буквы предыдущего", failed: "Не удалось записать — попробуйте ещё раз",
   },
   en: {
     title: "Word chain", any: "First word: anything", next: "A word starting with", word: "Your word", send: "Next", wait: "Someone else's go now", none: "The chain is empty",
-    needs: (c) => `It has to start with “${c}”`, used: "That word was used", bad: "Letters only, at least two", said: (n, s) => `${n}: ${s}`, links: (n) => `${n} ${n === 1 ? "link" : "links"}`,
-    notWord: "That's not a word", struck: (n, s) => `${n}: “${s}” is not a word`, giveUp: "I give up", sure: "Sure? This ends the chain", ended: (n, k) => `${n} gave up · ${k}`, full: (k) => `The chain is complete · ${k}`,
+    needs: (c) => `It has to start with “${c}”`, used: "That word was used", bad: "Letters only, at least two", said: (s) => `“${s}”`, links: (n) => `${n} ${n === 1 ? "link" : "links"}`,
+    notWord: "That's not a word", struck: (s) => `“${s}” is not a word`, giveUp: "I give up", sure: "Sure? This ends the chain", ended: (n, k) => `${n} gave up · ${k}`, quit: (k) => `I give up · ${k}`, full: (k) => `The chain is complete · ${k}`,
     again: "New chain", fresh: "New chain — any first word", best: (k) => `Room's best: ${k}`, last: (n) => `Last word: ${n}`, most: (n, k) => `Most words: ${n} · ${k}`, rule: "Each word starts with the last letter of the one before", failed: "Couldn't save that — try again",
   },
 };
@@ -172,14 +172,15 @@ export default function App() {
     setSure(false);
     sound("pick");
     haptic("light");
-    apply({ batch: { ops: [{ listAppend: { path: "words", item: { id: Math.random().toString(36).slice(2, 8), w: text, by: me } } }, { set: { path: "at", value: now ?? 0 } }] } }, summary({ line: every((w) => w.said(first(me), text)), ...callNext }))?.catch?.(() => setNote(w.failed));
+    apply({ batch: { ops: [{ listAppend: { path: "words", item: { id: Math.random().toString(36).slice(2, 8), w: text, by: me } } }, { set: { path: "at", value: now ?? 0 } }] } }, summary({ line: every((w) => w.said(text)), ...callNext }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const strike = () => {
     if (!last || !members) return;
     sound("tap");
     haptic("medium");
-    apply({ listRemove: { path: "words", id: last.id } }, summary({ line: every((w) => w.struck(first(me), last.w)), mention: last.by }));
+    setNote("");
+    apply({ listRemove: { path: "words", id: last.id } }, summary({ line: every((w) => w.struck(last.w)), mention: last.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const giveUp = () => {
@@ -188,13 +189,15 @@ export default function App() {
     setSure(false);
     sound("lose");
     haptic("medium");
-    apply({ batch: { ops: [{ setIfAbsent: { path: "ended", value: { by: me } } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.ended(first(me), w.links(chain.length))), result: last?.by === me ? undefined : last?.by }));
+    setNote("");
+    apply({ batch: { ops: [{ setIfAbsent: { path: "ended", value: { by: me } } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.quit(w.links(chain.length))), result: last?.by === me ? undefined : last?.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const again = () => {
     sound("pop");
     haptic("medium");
-    apply({ batch: { ops: [{ set: { path: "words", value: [] } }, { del: { path: "ended" } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.fresh) }));
+    setNote("");
+    apply({ batch: { ops: [{ set: { path: "words", value: [] } }, { del: { path: "ended" } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.fresh) }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const counts = {};

@@ -42,9 +42,9 @@ const slavic = (n, one, few, many) => {
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { greet: "Привітати", done: "Ви привітали", greeted: "Вже привітали:", nobody: "Поки ніхто — будь першим!", count: (n) => `Привітали: ${n}`, line: (n) => `${CARD.emoji} Привітали вже ${n}!` },
-  ru: { greet: "Поздравить", done: "Вы поздравили", greeted: "Уже поздравили:", nobody: "Пока никто — будь первым!", count: (n) => `Поздравили: ${n}`, line: (n) => `${CARD.emoji} Поздравили уже ${n}!` },
-  en: { greet: "Send wishes", done: "You sent wishes", greeted: "Wished already:", nobody: "Nobody yet — be the first!", count: (n) => `${n} ${n === 1 ? "wish" : "wishes"} so far`, line: (n) => `${CARD.emoji} ${n} ${n === 1 ? "wish" : "wishes"} so far!` },
+  uk: { greet: "Привітати", done: "Ви привітали", greeted: "Вже привітали:", nobody: "Поки ніхто — будь першим!", count: (n) => `Привітали: ${n}`, line: (n) => `${CARD.emoji} Привітали вже ${n}!`, failed: "Не вдалося записати — спробуйте ще раз" },
+  ru: { greet: "Поздравить", done: "Вы поздравили", greeted: "Уже поздравили:", nobody: "Пока никто — будь первым!", count: (n) => `Поздравили: ${n}`, line: (n) => `${CARD.emoji} Поздравили уже ${n}!`, failed: "Не удалось записать — попробуйте ещё раз" },
+  en: { greet: "Send wishes", done: "You sent wishes", greeted: "Wished already:", nobody: "Nobody yet — be the first!", count: (n) => `${n} ${n === 1 ? "wish" : "wishes"} so far`, line: (n) => `${CARD.emoji} ${n} ${n === 1 ? "wish" : "wishes"} so far!`, failed: "Couldn't save that — try again" },
 };
 
 // The viewer's language — or, from a runtime older than the host saying it,
@@ -129,6 +129,15 @@ export default function App() {
   // Anyone's wish celebrates on every phone that has the card open.
   useChanged(count, (n, before) => { if (n > before) celebrate(); });
 
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+
   // A first wish is one action; after it a tap is a burst of your own.
   const greet = () => {
     sound("win");
@@ -138,7 +147,7 @@ export default function App() {
       return;
     }
     const next = count + 1;
-    setMine("greeted", true, summary({ line: every((w) => w.line(next)) }))?.catch?.(() => {});
+    wrote(setMine("greeted", true, summary({ line: every((w) => w.line(next)) })));
   };
 
   // A card for the whole room: bunting along the top, balloons swaying by
@@ -183,7 +192,7 @@ export default function App() {
               ))}
             </span>
           )}
-          <Meta>{count > 0 ? w.count(count) : w.nobody}</Meta>
+          <Meta>{failed ? w.failed : count > 0 ? w.count(count) : w.nobody}</Meta>
         </div>
         <Button onPress={greet} variant={mine?.greeted ? "secondary" : "primary"}>{mine?.greeted ? `${w.done} ✓` : `${w.greet} 🎉`}</Button>
         <Only in="expanded">

@@ -25,19 +25,22 @@ const slavic = (n, one, few, many) => {
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     title: (c) => `Чия черга: ${c}`, yours: "Твоя черга!", done: "Зроблено ✓", skip: "Пропустити", remind: "Нагадати", reminded: "Нагадали", loading: "Завантаження…", nobody: "У черзі нікого — додайте людей",
     next: (n) => `Далі: ${n}`, last: (n, ago) => `Востаннє ${n} ${ago}`, late: (n) => `Чекає вже ${n} ${slavic(n, "день", "дні", "днів")}`, ago: (d) => (d === 0 ? "сьогодні" : d === 1 ? "вчора" : `${d} ${slavic(d, "день", "дні", "днів")} тому`),
-    did: (who, c, next) => `${who}: ${c} ✓ Далі ${next}`, passed: (who, next) => `${who} пропускає · далі ${next}`, poke: (c) => `Твоя черга: ${c}`, inRota: "Хто в черзі", times: (n) => `${n} ×`,
+    did: (who, c, next) => `${c} ✓${who ? ` (${who})` : ""}${next ? ` · далі ${next}` : ""}`, passed: (who, next) => `пропуск${who ? ` (${who})` : ""}${next ? ` · далі ${next}` : ""}`, poke: (c) => `Твоя черга: ${c}`, inRota: "Хто в черзі", times: (n) => `${n} ×`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     title: (c) => `Чья очередь: ${c}`, yours: "Твоя очередь!", done: "Сделано ✓", skip: "Пропустить", remind: "Напомнить", reminded: "Напомнили", loading: "Загрузка…", nobody: "В очереди никого — добавьте людей",
     next: (n) => `Дальше: ${n}`, last: (n, ago) => `В последний раз ${n} ${ago}`, late: (n) => `Ждёт уже ${n} ${slavic(n, "день", "дня", "дней")}`, ago: (d) => (d === 0 ? "сегодня" : d === 1 ? "вчера" : `${d} ${slavic(d, "день", "дня", "дней")} назад`),
-    did: (who, c, next) => `${who}: ${c} ✓ Дальше ${next}`, passed: (who, next) => `${who} пропускает · дальше ${next}`, poke: (c) => `Твоя очередь: ${c}`, inRota: "Кто в очереди", times: (n) => `${n} ×`,
+    did: (who, c, next) => `${c} ✓${who ? ` (${who})` : ""}${next ? ` · дальше ${next}` : ""}`, passed: (who, next) => `пропуск${who ? ` (${who})` : ""}${next ? ` · дальше ${next}` : ""}`, poke: (c) => `Твоя очередь: ${c}`, inRota: "Кто в очереди", times: (n) => `${n} ×`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     title: (c) => `Whose turn to ${c}`, yours: "Your turn!", done: "Done ✓", skip: "Skip", remind: "Remind", reminded: "Reminded", loading: "Loading…", nobody: "Nobody on the rota — add people",
     next: (n) => `Next: ${n}`, last: (n, ago) => `Last: ${n}, ${ago}`, late: (n) => `Waiting for ${n} ${n === 1 ? "day" : "days"}`, ago: (d) => (d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`),
-    did: (who, c, next) => `${who}: ${c} ✓ Next up: ${next}`, passed: (who, next) => `${who} skipped · next up: ${next}`, poke: (c) => `Your turn to ${c}`, inRota: "On the rota", times: (n) => `${n} ×`,
+    did: (who, c, next) => `${c} ✓${who ? ` (${who})` : ""}${next ? ` · next up: ${next}` : ""}`, passed: (who, next) => `skipped${who ? ` (${who})` : ""}${next ? ` · next up: ${next}` : ""}`, poke: (c) => `Your turn to ${c}`, inRota: "On the rota", times: (n) => `${n} ×`,
   },
 };
 
@@ -109,6 +112,14 @@ export default function App() {
   const counts = isObject(state.count) ? state.count : {};
 
   const [nudged, setNudged] = useState("");
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   // Whoever is up hears it land, wherever they pressed from.
   const [passed, setPassed] = useState(false);
   useChanged(current?.userId ?? "", (id, before) => {
@@ -118,7 +129,7 @@ export default function App() {
   });
 
   const pass = (ops, line) => {
-    apply({ batch: { ops: [{ set: { path: "after", value: current.userId } }, ...ops] } }, summary({ line, mention: next.userId === me ? undefined : next.userId }));
+    wrote(apply({ batch: { ops: [{ set: { path: "after", value: current.userId } }, ...ops] } }, summary({ line, mention: next.userId === me ? undefined : next.userId })));
     setNudged("");
   };
   // Anyone may press it for whoever did the job: a rota is kept by the room.
@@ -131,25 +142,26 @@ export default function App() {
     const at = await Spiral.time.now();
     pass(
       [{ set: { path: "doneAt", value: at } }, { set: { path: "doneBy", value: current.userId } }, { set: { path: ["count", current.userId], value: (Number(counts[current.userId]) || 0) + 1 } }],
-      every((w, l) => w.did(firstOf(current.userId), said(CHORE.name, l), firstOf(next.userId))),
+      every((w, l) => w.did(current.userId === me ? "" : firstOf(current.userId), said(CHORE.name, l), next.userId === me ? "" : firstOf(next.userId))),
     );
   };
   const skip = () => {
     if (!current) return;
     sound("tap");
     haptic("light");
-    pass([], every((w) => w.passed(firstOf(current.userId), firstOf(next.userId))));
+    pass([], every((w) => w.passed(current.userId === me ? "" : firstOf(current.userId), next.userId === me ? "" : firstOf(next.userId))));
   };
   const remind = () => {
     setNudged(current.userId);
     sound("tap");
     haptic("light");
-    apply({ set: { path: "reminded", value: current.userId } }, summary({ line: every((w, l) => w.poke(said(CHORE.name, l))), mention: current.userId }));
+    // Refused, nobody was reminded: the button comes back.
+    Promise.resolve(wrote(apply({ set: { path: "reminded", value: current.userId } }, summary({ line: every((w, l) => w.poke(said(CHORE.name, l))), mention: current.userId })))).catch(() => setNudged(""));
   };
   const setOnRota = (m, on) => {
     sound("tap");
     haptic("light");
-    apply(on ? { del: { path: ["away", m.userId] } } : { set: { path: ["away", m.userId], value: true } });
+    wrote(apply(on ? { del: { path: ["away", m.userId] } } : { set: { path: ["away", m.userId], value: true } }));
   };
 
   const footer = [
@@ -213,7 +225,7 @@ export default function App() {
             {rota.length > 1 && <Button variant="secondary" onPress={skip}>{w.skip}</Button>}
           </Row>
         )}
-        <Meta truncate>{footer || " "}</Meta>
+        <Meta truncate>{failed ? w.failed : footer || " "}</Meta>
         <Only in="expanded">
           {current && !mine && (
             <Button variant="secondary" disabled={nudged === current.userId} onPress={remind}>{nudged === current.userId ? w.reminded : w.remind}</Button>

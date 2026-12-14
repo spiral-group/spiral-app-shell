@@ -103,12 +103,21 @@ const OPERATION_NAMES = ["set", "setIfAbsent", "del", "incr", "listAppend", "lis
  * The app never sees it — `apply` encodes on the way out and every snapshot
  * is decoded on the way in — and the host, which only stores and folds, does
  * not care that a value is a string.
+ *
+ * THE NUMBER RULE (2026-12-02, W9 § 6.8, AD68): every reader takes an action
+ * whose content holds a number that is not an integer within ±(2^53−1) as no
+ * action at all. `Number.isInteger(1e300)` is true, so a big integer used to
+ * go out as a raw number nobody would read; now it travels tagged like a
+ * fraction, and `${n}` is the shortest text that reads back as the same
+ * double, so it comes back exact. `-0` goes out as `0`: canonical JSON has
+ * no negative zero, and its text is `0` anyway.
  */
 export const FLOAT_TAG = "\u0001f";
 
 export const encodeFloats = <T>(value: T): T => {
   if (typeof value === "number") {
-    if (Number.isInteger(value)) return value;
+    if (Object.is(value, -0)) return 0 as unknown as T;
+    if (Number.isSafeInteger(value)) return value;
     if (!Number.isFinite(value)) return 0 as unknown as T;
     return `${FLOAT_TAG}${value}` as unknown as T;
   }
@@ -288,7 +297,15 @@ export const coalesceGrouped = <T>(
   for (const item of items) {
     const op = opOf(item);
     const last = out[out.length - 1];
-    if (last !== undefined && "incr" in last.op && "incr" in op && samePath(last.op.incr.path, op.incr.path)) {
+    // Not when the sum is past ±(2^53−1): a delta travels as a number or not
+    // at all (the number rule), and two safe ones still reach the room.
+    if (
+      last !== undefined &&
+      "incr" in last.op &&
+      "incr" in op &&
+      samePath(last.op.incr.path, op.incr.path) &&
+      Number.isSafeInteger(last.op.incr.by + op.incr.by)
+    ) {
       last.op = { incr: { path: last.op.incr.path, by: last.op.incr.by + op.incr.by } };
       last.items.push(item);
       continue;

@@ -20,6 +20,14 @@ Completeness (notebook § 5.11) is deliberately absent. A post whose action set
 has a gap shows a loader instead of the app, so an app that is running has
 already been vouched for. There is no partial state for it to render, and
 handing it a flag to check would invite it to render one.
+
+The first vouched state normally comes WITH the handshake (`spiral-init`'s
+`sharedState`, which the shell asked the host for while the frame loaded), so
+the post's first render already has it. A post that rendered `{}` first and
+got its state a moment later showed its opening screen, then jumped to where
+it was, every time it was opened again (plan item for 1.0.4). Only when the
+handshake carries none — a host still reading, or one that could not — does
+the app start from `{}` and wait for its first read.
 */
 
 import {
@@ -33,6 +41,8 @@ import {
   type SpiralState,
 } from "./operations";
 import type { SpiralSummary } from "./summary";
+import { handshakeLanguage } from "./context";
+import { mountFullRegion, refusal, showFullNote } from "./full";
 
 // Types only. The shell's validators are the SHELL's boundary — pulling them
 // in here would ship a copy of them inside the frame they exist to guard, and
@@ -78,6 +88,12 @@ export const COALESCE_MS = 300;
 export interface SharedStateOptions {
   /** Zero sends every operation at once. For tests of the wire, not for apps. */
   readonly coalesceMs?: number;
+  /**
+   * The state the handshake carried, `{ state, seq }` exactly as
+   * `state.shared.read` answers it (`SpiralInit.sharedState`). Taken as the
+   * first vouched state, so the first snapshot is the post's own.
+   */
+  readonly opening?: unknown;
 }
 
 interface InFlightRequest {
@@ -97,6 +113,13 @@ interface InFlightRequest {
 interface Snapshot {
   readonly state: SpiralState;
   readonly seq: number;
+  /**
+   * The host's mark on a push from a re-read that caught up on history — a
+   * retry after a partial read, a refresh after a wake, a hole filled —
+   * rather than from an action just taken (README § Pushes). A read's reply
+   * is taken the same way: it is never something heard.
+   */
+  readonly catchUp: boolean;
 }
 
 const parseSnapshot = (data: unknown, source: string): Snapshot => {
@@ -117,9 +140,10 @@ const parseSnapshot = (data: unknown, source: string): Snapshot => {
     throw new Error(`${source}: no seq`);
   }
 
-  // What the host stores is what the wire allowed; the app asked for
-  // numbers and gets numbers back.
-  return { state: decodeFloats(state) as SpiralState, seq };
+  // Kept as the host stores it, tagged text and all: the optimistic fold
+  // runs on that, as every reader's does, and only the view is decoded
+  // (`refold`).
+  return { state: state as SpiralState, seq, catchUp: candidate["catchUp"] === true };
 };
 
 /**
@@ -138,6 +162,29 @@ const inUserGesture = (): boolean => {
   return activation?.isActive === true;
 };
 
+/** An operation's members: itself, or a batch's operations. */
+const members = (op: SpiralOp): SpiralOp[] => {
+  if (typeof op !== "object" || op === null) return [];
+  if ("batch" in op) return Array.isArray(op.batch?.ops) ? [...op.batch.ops] : [];
+  return [op];
+};
+
+/** Every `incr` delta in an operation, a batch's members included. */
+const incrDeltas = (op: SpiralOp): number[] =>
+  members(op).flatMap((member) => ("incr" in member && typeof member.incr?.by === "number" ? [member.incr.by] : []));
+
+/** The path a member writes, whatever its kind. */
+const pathOf = (member: SpiralOp): unknown => {
+  const body = Object.values(member as Record<string, unknown>)[0];
+  return typeof body === "object" && body !== null ? (body as { path?: unknown }).path : undefined;
+};
+
+/** The shell's own test (`arguments.ts`): a non-empty string, or non-empty strings. */
+const isPath = (path: unknown): boolean =>
+  typeof path === "string"
+    ? path.length > 0
+    : Array.isArray(path) && path.length > 0 && path.every((part) => typeof part === "string" && part.length > 0);
+
 export class SharedState {
   /** The last state the host vouched for. */
   private base: SpiralState = {};
@@ -153,6 +200,8 @@ export class SharedState {
   private pending: PendingOperation[] = [];
   /** Set by the first state the host vouches for — a read or a push. */
   private loaded = false;
+  /** How many pushes caught up on history (`catchUp`). `useChanged` re-bases on each. */
+  private caughtUp = 0;
 
   private readonly listeners = new Set<SpiralStateListener>();
   /** Who wants to hear the roster change (`useRoomMembers`). */
@@ -178,6 +227,21 @@ export class SharedState {
     // is one slot, so taking it would silently displace another listener or
     // be displaced by one.
     this.port.addEventListener("message", this.onMessage);
+    // The live region a full post's notice speaks through, mounted empty now
+    // so VoiceOver is already listening when it fills (`full.ts`).
+    mountFullRegion();
+
+    // The host vouched for this as the frame loaded, so it is the state the
+    // first render draws. The read on the first subscription still runs: a
+    // push sent between the shell's read and this object reached nobody.
+    if (options.opening !== undefined) {
+      try {
+        this.adopt(parseSnapshot(options.opening, "spiral-init"));
+      } catch (error) {
+        // Refused, not drawn as `{}` vouched for: the first read decides.
+        this.report(String(error));
+      }
+    }
   }
 
   /** Current guess. Stable between changes, as `useSyncExternalStore` requires. */
@@ -205,6 +269,23 @@ export class SharedState {
     // meant; only what goes on the wire is encoded, in `flush`.
     const op = normaliseOperation(rawOp);
     const entry: PendingOperation = { op };
+
+    // `incr` counts. Its `by` goes on the wire as a number or not at all: a
+    // fraction or an integer past ±(2^53−1) would have to travel as text, and
+    // no reader adds text (the number rule, W9 § 6.8). Refused here, before
+    // the tap shows a sum the room will never agree to.
+    // A path is names. A number in one would go out as a tagged string — a
+    // key nobody meant — and is refused like the shell refuses it.
+    if (!members(op).every((member) => isPath(pathOf(member)))) {
+      return Promise.reject(new Error("a path is a dotted string or an array of non-empty strings"));
+    }
+
+    const badDelta = incrDeltas(op).find((by) => !Number.isSafeInteger(by));
+    if (badDelta !== undefined) {
+      return Promise.reject(
+        new Error(`incr counts in whole numbers within ±(2^53−1), not ${badDelta}; write the new value with set`),
+      );
+    }
 
     // Folded BEFORE it joins the queue. An operation that cannot be folded
     // must not be left in `pending`, because every later fold would hit it
@@ -288,8 +369,9 @@ export class SharedState {
       // Encoded HERE, at the edge: a Matrix event cannot carry a fraction
       // (see `encodeFloats`), and everything above this line — the optimistic
       // fold, the app's own state — keeps real numbers.
+      // The summary is content too, and the host copies it whole.
       const wire = encodeFloats(op);
-      this.request("state.shared.write", summary ? { op: wire, summary } : { op: wire }).then(
+      this.request("state.shared.write", summary ? { op: wire, summary: encodeFloats(summary) } : { op: wire }).then(
         () => {
           for (const item of members) item.resolve();
         },
@@ -303,6 +385,9 @@ export class SharedState {
           }
           this.refold();
           const failure = error instanceof Error ? error : new Error(String(error));
+          // A full post says so itself, whatever the post does with the
+          // rejection: one rule in the runtime (`full.ts`).
+          if ((failure as { code?: unknown }).code === "full") showFullNote(handshakeLanguage());
           for (const item of members) item.reject(failure);
         },
       );
@@ -339,7 +424,10 @@ export class SharedState {
     // would walk the state backwards for as long as it takes the next action
     // to arrive.
     if (snapshot.seq < this.baseSeq) return;
-    this.adopt(snapshot);
+    // A read reply is never something heard: what it brings beyond the state
+    // the post opened with is history the host caught up on, so `useChanged`
+    // takes it as its new base (README § Pushes).
+    this.adopt({ ...snapshot, catchUp: true });
   }
 
   /**
@@ -366,6 +454,9 @@ export class SharedState {
   private adopt(snapshot: Snapshot): void {
     this.base = snapshot.state;
     this.baseSeq = snapshot.seq;
+    // Counted before the fold tells anyone, so a listener that reads it in
+    // the same render already sees this push as catching up.
+    if (snapshot.catchUp) this.caughtUp += 1;
     const unsent = new Set(this.outbox.map((item) => item.entry));
     this.pending = this.pending.filter((entry) => unsent.has(entry));
     this.loaded = true;
@@ -381,10 +472,27 @@ export class SharedState {
     return this.loaded;
   }
 
+  /**
+   * How many times the host caught the post up on its history while it was
+   * open: a state arriving that way is the post's state, like the one it
+   * opened with, not something that happened while it was on screen
+   * (`useChanged`).
+   */
+  catchUps(): number {
+    return this.caughtUp;
+  }
+
+  /*
+  The guess is folded ON THE WIRE, then decoded. Every reader folds the
+  room's state as it travels, where a fraction or a number past ±(2^53−1)
+  is tagged text, and an `incr` over text counts from zero (W9 vector «incr
+  a string starts from zero»). Folding the app's own numbers instead showed
+  2^53 + 1 for a tap the room folds to 1. Encoding and decoding are exact,
+  so the app still reads back the numbers it wrote.
+  */
   private refold(): void {
-    this.view = this.pending.reduce(
-      (state, entry) => applyOperation(state, entry.op),
-      this.base,
+    this.view = decodeFloats(
+      this.pending.reduce((state, entry) => applyOperation(state, encodeFloats(entry.op)), this.base),
     );
     for (const listener of this.listeners) listener(this.view);
   }
@@ -423,8 +531,9 @@ export class SharedState {
     this.port.postMessage(request);
 
     // No timer here: the shell answers every request within
-    // `LIMITS.requestTimeoutMs` or replies `unavailable` itself (runtime.ts),
-    // and a second timeout would only race the first to a worse message.
+    // `LIMITS.requestTimeoutMs` (a write within `LIMITS.writeTimeoutMs`) or
+    // replies `unavailable` itself (runtime.ts), and a second timeout would
+    // only race the first to a worse message.
     return reply;
   }
 
@@ -503,12 +612,16 @@ export class SharedState {
     // error, because the v1 surface is three calls (brief 0066 step 5.1) and
     // an app that can branch on `conflict` would be expected to retry — which
     // is the host's job, not its own.
+    //
+    // The code also rides on the error, as `code`, so a post that wants to
+    // can tell `full` (a post at the I2 bound) from the rest; the runtime
+    // says that one to the reader itself either way (`full.ts`).
     const code = message["code"];
     const detail = message["message"];
     request.reject(
-      new Error(
-        `${typeof code === "string" ? code : "unavailable"}: ` +
-          `${typeof detail === "string" ? detail : "the host refused the request"}`,
+      refusal(
+        typeof code === "string" ? code : "unavailable",
+        typeof detail === "string" ? detail : "the host refused the request",
       ),
     );
   }

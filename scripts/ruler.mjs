@@ -21,6 +21,7 @@ in Chromium because WebKit headless does not paint `preserve-3d` (`still`).
 */
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
@@ -44,6 +45,46 @@ const buildBundle = (rebuild) => {
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="./spiral-app-shell.css">
 </head><body><script type="module" src="./ruler.js"></script></body></html>`;
+
+/** Where a still holds an endless animation (a fish, a flame): ms into its timeline. */
+const LOOP_AT = 1800;
+
+/**
+ * Run in a still's page before anything else (`addInitScript`): the clock
+ * stands at `now` (`Date`, `Date.now`, `performance.now`) and `Math.random`
+ * is a seeded generator, so the same post in the same state paints the same
+ * picture. The real `performance.now` stays reachable for the wait itself.
+ */
+const standStill = ({ now, seed }) => {
+  const realNow = performance.now.bind(performance);
+  Object.defineProperty(window, "__stillRealNow", { value: realNow });
+  const RealDate = Date;
+  class StillDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(now);
+      else super(...args);
+    }
+    static now() {
+      return now;
+    }
+  }
+  window.Date = StillDate;
+  // A fixed reading, not 0: code that subtracts two readings gets 0, code
+  // that compares one with a start it took on this page agrees with it.
+  const perfAt = 1000;
+  performance.now = () => perfAt;
+  // mulberry32, seeded with the seed's FNV-1a hash.
+  let h = 2166136261;
+  for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  let a = h >>> 0;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
 
 export const openRuler = async ({ rebuild = false } = {}) => {
   buildBundle(rebuild);
@@ -84,12 +125,68 @@ export const openRuler = async ({ rebuild = false } = {}) => {
     return opened;
   };
   const page = await openPage();
-  /**
-   * A page per language, at the density a still is kept at; measuring stays
-   * at 1×. Per language because the host takes its room's names once per
-   * page, and a still's names are the reader's (`stillNames`).
-   */
-  const stillPages = new Map();
+
+  /** One drawing of a still, on a page of its own (see `still`): its JPEG bytes. */
+  async function drawStill(source, { side, scale, language, state, clock, seed }) {
+    const context = await stillBrowser.newContext({ deviceScaleFactor: scale, colorScheme: "light", viewport: { width: side, height: side } });
+    try {
+      await context.addInitScript(standStill, { now: clock, seed });
+      const stillPage = await openPage(undefined, context);
+      await stillPage.evaluate((l) => window.__spiralRuler.stillNames(l), language);
+      await stillPage.evaluate(([src, l, st]) => window.__spiralRuler.show(src, "1:1", "row", l, st ?? undefined), [source, language, state ?? null]);
+      await stillPage.evaluate(async (loopAt) => {
+        // The page's own clock stands still; the wait needs the real one.
+        const realNow = window.__stillRealNow;
+        await document.fonts.ready;
+        const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const endless = (a) => a.effect?.getComputedTiming().iterations === Infinity;
+        // Let what the post starts on arrival play out, as a reader sees it
+        // land: a staggered list, a timer that throws confetti.
+        const deadline = realNow() + 4000;
+        while (realNow() < deadline) {
+          const running = document.getAnimations().filter((a) => a.playState === "running" && !endless(a));
+          if (running.length === 0) break;
+          await Promise.race([Promise.allSettled(running.map((a) => a.finished)), new Promise((r) => setTimeout(r, 250))]);
+        }
+        // Then paint it afresh and give it the same end every time.
+        // Afresh: a layer that moved keeps the raster scale it was drawn at
+        // mid-motion, so the same resting frame came out a few pixels
+        // different now and then (the snowman, 2 in 8). Taking the page off
+        // screen and back drops every layer; it also restarts every CSS
+        // animation, so the end comes after it, in the same task, before a
+        // frame is drawn: whatever moves is run to its end or, if it never
+        // ends, held at the same moment of its loop. A finished one may
+        // start the next (a chain), so round again.
+        document.documentElement.style.display = "none";
+        void document.documentElement.offsetHeight;
+        document.documentElement.style.display = "";
+        void document.documentElement.offsetHeight;
+        for (let round = 0; round < 5; round += 1) {
+          const moving = document.getAnimations().filter((a) => a.playState !== "finished" && !(endless(a) && a.playState === "paused" && a.currentTime === loopAt));
+          if (moving.length === 0) break;
+          for (const a of moving) {
+            try {
+              if (endless(a)) {
+                a.pause();
+                a.currentTime = loopAt;
+              } else {
+                a.finish();
+              }
+            } catch {
+              a.cancel();
+            }
+          }
+          // A chain starts its next step from a promise: let it, unpainted.
+          await Promise.resolve();
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        await frames();
+      }, LOOP_AT);
+      return await stillPage.screenshot({ clip: { x: 0, y: 0, width: side, height: side }, type: "jpeg", quality: 80 });
+    } finally {
+      await context.close();
+    }
+  }
 
   return {
     /**
@@ -152,36 +249,42 @@ export const openRuler = async ({ rebuild = false } = {}) => {
      * Drawn in Chromium, in the reader's language, from the template's
      * showcase `state` (question 412), with that language's short, made-up
      * names (Оля, Андрій, Марко; Olivia, Andrew, Mark), not the gate's long
-     * ones: the post at its most telling moment,
-     * not its empty start. Every finite animation finished, and two frames, so a
-     * post that moves on arrival is caught at its resting end frame; a loop
-     * that never ends (a fish, a flame) is caught mid-way. Not reduced motion:
-     * the aquarium's fish then stop in a pile at the tank's edge.
+     * ones: the post at its most telling moment, not its empty start. Not
+     * reduced motion: the aquarium's fish then stop in a pile at the tank's
+     * edge.
+     *
+     * The same bytes every time (Phase 2b, 2026-11-14): a repack with one
+     * template changed redrew 36 stills of 12 others, and every repack churned
+     * the backend's catalogue. So a still is drawn
+     * - on a page of its own, so nothing one template leaves behind (a timer,
+     *   a confetti piece, a cache) reaches the next one's picture;
+     * - at `clock`, the instant the showcase state was read at: the page's
+     *   `Date` and `performance.now` stand still there, so a countdown, a
+     *   «5 min ago» and a fish's phase read the same in every pack;
+     * - with `Math.random` seeded by `seed`, so confetti and a scattered
+     *   layout fall the same way;
+     * - with every finite animation run to its end and every endless one
+     *   (a fish, a flame) stopped at the same moment of its loop, `LOOP_AT`,
+     *   instead of wherever it was when the shutter fell, after the page
+     *   is painted afresh;
+     * - until two drawings agree.
      */
-    still: async (source, path, { side = 322, scale = 1.5, language = "en", state = undefined } = {}) => {
+    still: async (source, path, { side = 322, scale = 1.5, language = "en", state = undefined, clock = 0, seed = "" } = {}) => {
       stillBrowser ??= await chromium.launch({ headless: true });
-      let stillPage = stillPages.get(language);
-      if (!stillPage) {
-        stillPage = await openPage({ deviceScaleFactor: scale, colorScheme: "light" }, stillBrowser);
-        await stillPage.evaluate((l) => window.__spiralRuler.stillNames(l), language);
-        stillPages.set(language, stillPage);
-      }
-      await stillPage.setViewportSize({ width: side, height: side });
-      await stillPage.evaluate(([src, l, st]) => window.__spiralRuler.show(src, "1:1", "row", l, st ?? undefined), [source, language, state ?? null]);
-      await stillPage.evaluate(async () => {
-        await document.fonts.ready;
-        const deadline = performance.now() + 4000;
-        while (performance.now() < deadline) {
-          const running = document
-            .getAnimations()
-            .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
-          if (running.length === 0) break;
-          await Promise.race([Promise.allSettled(running.map((a) => a.finished)), new Promise((r) => setTimeout(r, 250))]);
+      // Drawn until two drawings agree, byte for byte: now and then (1 in
+      // 13 for the shared list's ru still) Chromium set a line of
+      // handwriting a pixel wider, a font's fallback not yet in place.
+      const seen = new Map();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const bytes = await drawStill(source, { side, scale, language, state, clock, seed });
+        const key = createHash("sha256").update(bytes).digest("hex");
+        if (seen.has(key) || attempt === 4) {
+          writeFileSync(path, bytes);
+          if (!seen.has(key)) console.warn(`still: ${path} never drew the same twice in 5 tries`);
+          return path;
         }
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      });
-      await stillPage.screenshot({ path, clip: { x: 0, y: 0, width: side, height: side }, type: "jpeg", quality: 80 });
-      await stillPage.evaluate(() => window.__spiralRuler.unmount());
+        seen.set(key, bytes);
+      }
       return path;
     },
     /**

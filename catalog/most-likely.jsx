@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Spiral, useSharedState, useOwnState, useRoomMembers, useViewport, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Choice, Avatar } from "@spiral/ui";
 import { animate, burst, EASE } from "@spiral/play";
@@ -21,19 +21,22 @@ const PROMPTS = [
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
   uk: {
+    failed: "Не вдалося записати — спробуйте ще раз",
     who: "Хто найімовірніше…", votes: (a, all) => `Голосів ${a} з ${all}`, pick: "Торкніться людини", next: "Далі", more: (n) => `ще ${n} — відкрийте пост`,
-    decided: (n) => `${n} — це про тебе! 🏆`, tied: "Нічия — сперечайтеся 😄", voted: (n) => `${n} голосує`, fresh: "Нове питання: хто найімовірніше…",
-    verdict: (n, p) => `Кімната вирішила: ${n} — ${p}`,
+    decided: (n) => `${n} — це про тебе! 🏆`, tied: "Нічия — сперечайтеся 😄", voted: "голос віддано", fresh: "Нове питання: хто найімовірніше…",
+    verdict: (n, p) => `Кімната вирішила: ${n} — ${p}`, verdictLast: (p) => `Кімната вирішила: той, хто голосував останнім, — ${p}`,
   },
   ru: {
+    failed: "Не удалось записать — попробуйте ещё раз",
     who: "Кто скорее всего…", votes: (a, all) => `Голосов ${a} из ${all}`, pick: "Коснитесь человека", next: "Дальше", more: (n) => `ещё ${n} — откройте пост`,
-    decided: (n) => `${n} — это про тебя! 🏆`, tied: "Ничья — спорьте 😄", voted: (n) => `${n} голосует`, fresh: "Новый вопрос: кто скорее всего…",
-    verdict: (n, p) => `Комната решила: ${n} — ${p}`,
+    decided: (n) => `${n} — это про тебя! 🏆`, tied: "Ничья — спорьте 😄", voted: "голос отдан", fresh: "Новый вопрос: кто скорее всего…",
+    verdict: (n, p) => `Комната решила: ${n} — ${p}`, verdictLast: (p) => `Комната решила: тот, кто голосовал последним, — ${p}`,
   },
   en: {
+    failed: "Couldn't save that — try again",
     who: "Who's most likely to…", votes: (a, all) => `${a} of ${all} voted`, pick: "Tap a person", next: "Next", more: (n) => `${n} more — open the post`,
-    decided: (n) => `${n}, that's you! 🏆`, tied: "A tie — argue it out 😄", voted: (n) => `${n} voted`, fresh: "New question: who's most likely to…",
-    verdict: (n, p) => `The room decided: ${n} would ${p}`,
+    decided: (n) => `${n}, that's you! 🏆`, tied: "A tie — argue it out 😄", voted: "voted", fresh: "New question: who's most likely to…",
+    verdict: (n, p) => `The room decided: ${n} would ${p}`, verdictLast: (p) => `The room decided: the last to vote would ${p}`,
   },
 };
 
@@ -99,6 +102,14 @@ export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
   const [own, setOwn] = useOwnState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
   const members = useRoomMembers();
   const { mode } = useViewport();
   const sound = useSound();
@@ -136,20 +147,20 @@ export default function App() {
     const most = Math.max(...people.map((p) => count(p.userId)));
     const winners = people.filter((p) => count(p.userId) === most);
     const single = last && winners.length === 1 ? winners[0] : null;
-    setOwn("vote", { r: round, id: m.userId }, summary({
-      line: myVote ? undefined : every((w, l) => (single ? w.verdict(first(single), prompt[l]) : w.voted(first(people.find((p) => p.userId === me))))),
+    wrote(setOwn("vote", { r: round, id: m.userId }, summary({
+      line: myVote ? undefined : every((w, l) => (!single ? w.voted : single.userId === me ? w.verdictLast(prompt[l]) : w.verdict(first(single), prompt[l]))),
       mention: single && single.userId !== me ? single.userId : undefined,
-    }))?.catch?.(() => {});
+    })));
   };
 
   const next = () => {
     sound("pop");
     haptic("medium");
     const at = (Number(state.at) || 0) + 1 + Math.floor(Math.random() * 3);
-    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "at", value: at } }] } }, summary({ line: every((w) => w.fresh) }));
+    wrote(apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "at", value: at } }] } }, summary({ line: every((w) => w.fresh) })));
   };
 
-  const status = everyone
+  const status = failed ? w.failed : everyone
     ? leaders.length === 1 ? w.decided(first(leaders[0])) : w.tied
     : myVote ? w.votes(votes.length, people.length) : w.pick;
 
@@ -221,7 +232,7 @@ export default function App() {
           })}
         </div>
         <div className="ml-foot">
-          <span ref={sayRef} className={`ml-say${everyone ? " ml-big" : ""}`}>{people.length > 6 && mode === "row" ? w.more(people.length - 6) : status}</span>
+          <span ref={sayRef} className={`ml-say${everyone && !failed ? " ml-big" : ""}`}>{!failed && people.length > 6 && mode === "row" ? w.more(people.length - 6) : status}</span>
           {myVote && <Button variant={everyone ? "primary" : "secondary"} onPress={next}>{w.next}</Button>}
         </div>
       </div>

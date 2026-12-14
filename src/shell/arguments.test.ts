@@ -73,6 +73,32 @@ describe("state.shared.write", () => {
     expect(write({ incr: { path: "a", by: "2" } })).toMatch(/finite/);
   });
 
+  // The number rule (W9 § 6.8): no reader takes an action holding a number
+  // that is not an integer within ±(2^53−1). The SDK sends those as text;
+  // a frame writing to the port by hand is refused here.
+  it("refuses an increment by a fraction or past ±(2^53−1)", () => {
+    expect(write({ incr: { path: "a", by: 0.5 } })).toMatch(/whole number/);
+    expect(write({ incr: { path: "a", by: 2 ** 53 } })).toMatch(/whole number/);
+    expect(write({ incr: { path: "a", by: -(2 ** 53) } })).toMatch(/whole number/);
+    expect(write({ incr: { path: "a", by: Number.MAX_SAFE_INTEGER } })).toBeUndefined();
+    expect(write({ incr: { path: "a", by: -Number.MAX_SAFE_INTEGER } })).toBeUndefined();
+  });
+
+  it("refuses any number past the rule anywhere in the operation or the summary", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    for (const bad of [1e300, 2 ** 53, -(2 ** 53), 0.1, -0]) {
+      expect(write({ set: { path: "a", value: { deep: [1, { n: bad }] } } })).toMatch(/whole number within/);
+      expect(write({ listAppend: { path: "l", item: { id: "x", n: bad } } })).toMatch(/whole number within/);
+      expect(write({ batch: { ops: [{ del: { path: "a" } }, { set: { path: "b", value: bad } }] } })).toMatch(/whole number within/);
+      expect(checkArguments("state.shared.write", { op: { del: { path: "a" } }, summary: { line: "x", extra: bad } })).toMatch(/whole number within/);
+    }
+    for (const good of [1.0, 1e3, max, -max, 0]) {
+      expect(write({ set: { path: "a", value: good } })).toBeUndefined();
+    }
+    // A fraction the SDK tagged is a string, which the rule never minds.
+    expect(write({ set: { path: "a", value: "\u0001f0.25" } })).toBeUndefined();
+  });
+
   it("refuses a set with no value, which is not the same as setting null", () => {
     expect(write({ set: { path: "a" } })).toMatch(/needs a value/);
     expect(write({ set: { path: "a", value: null } })).toBeUndefined();

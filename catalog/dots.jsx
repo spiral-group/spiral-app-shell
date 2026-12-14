@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { Spiral, useSharedState, useRoomMembers, useNow, useSeats, useChanged, useSound, useHaptic, summary } from "@spiral/sdk";
 import { Scene, Text, Button, Row, Stack, Square, Meta, Only } from "@spiral/ui";
 import { animate, burst, EASE } from "@spiral/play";
@@ -12,30 +12,33 @@ const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 // which has no gender to get wrong.
 const WORDS = {
   uk: {
-    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (a, b) => `${a} звільняє місце: ${b}`, sure: "Точно? Партія закінчиться", left: (n) => `${n} звільняє місце`, call: (n) => `Покликати: ${n}`, called: (a, b) => `${a} кличе до гри: ${b}`,
-    waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, s) => `Ходить ${n} (${s})`, plays: (n, s) => `${n} грає ${s}`, playAs: (s) => `Грати ${s}`, You: "Ви", side: { A: "сині", B: "рожеві" }, by: { A: "синім", B: "рожевим" },
+    failed: "Не вдалося записати — спробуйте ще раз",
+    giveUp: "Звільнити місце", freeSeat: (n) => `Звільнити місце: ${n}`, freed: (b) => `звільнено місце: ${b}`, sure: "Точно? Партія закінчиться", left: "місце звільнено", call: (n) => `Покликати: ${n}`, called: (b) => `запрошення до гри: ${b}`,
+    waiting: "Чекаємо суперника…", waitChip: "Чекаємо…", yourMove: "Ваш хід", movesN: (n) => `Ходить ${n}`, movesAs: (n, s) => `Ходить ${n} (${s})`, plays: (n, s) => `${n} грає ${s}`, sat: (s) => `у грі · ${s}`, playAs: (s) => `Грати ${s}`, You: "Ви", side: { A: "сині", B: "рожеві" }, by: { A: "синім", B: "рожевим" },
     title: "Крапки й квадрати", yours: "Ваш хід", yoursAgain: "Квадрат! Ваш хід знову",
     turn: (n) => `Хід · ${n}`, again: (n) => `${n} ходить ще раз`, open: "Хід · місце вільне",
-    won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`, draw: "Нічия",
-    drew: (n) => `${n} проводить лінію`, boxed: (n, k) => `${n} закриває квадрат${k > 1 ? " ×" + k : ""}`,
+    won: (n, a, b) => `${n} перемагає · ${a}:${b}`, youWon: (a, b) => `Ви перемогли · ${a}:${b}`, win: (a, b) => `перемога · ${a}:${b}`, draw: "Нічия",
+    drew: "проведено лінію", boxed: (k) => `закрито квадрат${k > 1 ? " ×" + k : ""}`,
     you: "ви", newGame: "Нова гра", fresh: "Нова гра", take: "Проведіть лінію — і ви в грі", rule: "Хто закриє квадрат, ходить ще раз",
   },
   ru: {
-    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (a, b) => `${a} освобождает место: ${b}`, sure: "Точно? Партия закончится", left: (n) => `${n} освобождает место`, call: (n) => `Позвать: ${n}`, called: (a, b) => `${a} зовёт в игру: ${b}`,
-    waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, s) => `Ходит ${n} (${s})`, plays: (n, s) => `${n} играет ${s}`, playAs: (s) => `Играть ${s}`, You: "Вы", side: { A: "синие", B: "розовые" }, by: { A: "синим", B: "розовым" },
+    failed: "Не удалось записать — попробуйте ещё раз",
+    giveUp: "Освободить место", freeSeat: (n) => `Освободить место: ${n}`, freed: (b) => `освобождено место: ${b}`, sure: "Точно? Партия закончится", left: "место освобождено", call: (n) => `Позвать: ${n}`, called: (b) => `приглашение в игру: ${b}`,
+    waiting: "Ждём соперника…", waitChip: "Ждём…", yourMove: "Ваш ход", movesN: (n) => `Ходит ${n}`, movesAs: (n, s) => `Ходит ${n} (${s})`, plays: (n, s) => `${n} играет ${s}`, sat: (s) => `в игре · ${s}`, playAs: (s) => `Играть ${s}`, You: "Вы", side: { A: "синие", B: "розовые" }, by: { A: "синим", B: "розовым" },
     title: "Точки и квадраты", yours: "Ваш ход", yoursAgain: "Квадрат! Снова ваш ход",
     turn: (n) => `Ход · ${n}`, again: (n) => `${n} ходит ещё раз`, open: "Ход · место свободно",
-    won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`, draw: "Ничья",
-    drew: (n) => `${n} проводит линию`, boxed: (n, k) => `${n} закрывает квадрат${k > 1 ? " ×" + k : ""}`,
+    won: (n, a, b) => `${n} побеждает · ${a}:${b}`, youWon: (a, b) => `Вы победили · ${a}:${b}`, win: (a, b) => `победа · ${a}:${b}`, draw: "Ничья",
+    drew: "проведена линия", boxed: (k) => `закрыт квадрат${k > 1 ? " ×" + k : ""}`,
     you: "вы", newGame: "Новая игра", fresh: "Новая игра", take: "Проведите линию — и вы в игре", rule: "Кто закроет квадрат, ходит ещё раз",
   },
   en: {
-    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (a, b) => `${a} freed ${b}'s seat`, sure: "Sure? This ends the game", left: (n) => `${n} gave up the seat`, call: (n) => `Invite ${n}`, called: (a, b) => `${a} invites ${b} to play`,
-    waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, s) => `${n} to move (${s})`, plays: (n, s) => `${n} plays ${s}`, playAs: (s) => `Play ${s}`, You: "You", side: { A: "Blue", B: "Pink" }, by: { A: "Blue", B: "Pink" },
+    failed: "Couldn't save that — try again",
+    giveUp: "Give up seat", freeSeat: (n) => `Free ${n}'s seat`, freed: (b) => `freed ${b}'s seat`, sure: "Sure? This ends the game", left: "gave up the seat", call: (n) => `Invite ${n}`, called: (b) => `invited ${b} to play`,
+    waiting: "Waiting for an opponent…", waitChip: "Waiting…", yourMove: "Your move", movesN: (n) => `${n} to move`, movesAs: (n, s) => `${n} to move (${s})`, plays: (n, s) => `${n} plays ${s}`, sat: (s) => `joined as ${s}`, playAs: (s) => `Play ${s}`, You: "You", side: { A: "Blue", B: "Pink" }, by: { A: "Blue", B: "Pink" },
     title: "Dots and boxes", yours: "Your move", yoursAgain: "Box! Your move again",
     turn: (n) => `${n} to move`, again: (n) => `${n} goes again`, open: "Next move · seat open",
-    won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`, draw: "Draw",
-    drew: (n) => `${n} draws a line`, boxed: (n, k) => `${n} closes a box${k > 1 ? " ×" + k : ""}`,
+    won: (n, a, b) => `${n} wins · ${a}:${b}`, youWon: (a, b) => `You win · ${a}:${b}`, win: (a, b) => `won · ${a}:${b}`, draw: "Draw",
+    drew: "drew a line", boxed: (k) => `closed a box${k > 1 ? " ×" + k : ""}`,
     you: "you", newGame: "New game", fresh: "New game", take: "Draw a line to play", rule: "Close a box and you go again",
   },
 };
@@ -115,7 +118,7 @@ const firstLetter = (name) => [...String(name).replace(/^@/, "").trim()][0]?.toU
 // Getting up, and calling someone to the free seat, so a game never stays with
 // its first two for ever. In the full view; the row is the game. A game under
 // way ends with the seat, so the first tap only asks.
-function SeatTools({ w, seats, members, free, live, onLeave }) {
+function SeatTools({ w, seats, members, free, live, onLeave, wrote }) {
   const [sure, setSure] = useState(false);
   const [called, setCalled] = useState([]);
   const sound = useSound();
@@ -123,10 +126,10 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
   const me = Spiral.viewer;
   if (!seats.mine) return null;
   const shortName = (m) => (m?.displayName ?? "").split(" ")[0];
-  const myName = shortName(members?.find((m) => m.userId === me));
   const others = (members ?? []).filter((m) => m.userId !== me && !Object.values(seats.who).includes(m.userId));
   const call = (m) => {
-    seats.invite(free, m.userId, every((w) => w.called(myName, shortName(m))));
+    // Refused, nobody was called: their button comes back.
+    Promise.resolve(wrote(seats.invite(free, m.userId, every((w) => w.called(shortName(m)))))).catch(() => setCalled((ids) => ids.filter((id) => id !== m.userId)));
     setCalled((ids) => [...ids, m.userId]);
     sound("pick");
     haptic("light");
@@ -138,7 +141,7 @@ function SeatTools({ w, seats, members, free, live, onLeave }) {
       return;
     }
     onLeave();
-    seats.leave(summary({ line: every((w) => w.left(myName)), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    wrote(seats.leave(summary({ line: every((w) => w.left), mention: Object.values(seats.who).filter((id) => id !== me) })));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -172,7 +175,7 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
       haptic("warning");
       return;
     }
-    onFree(seat, summary({ line: every((w) => w.freed(shortName(me), shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
+    onFree(seat, summary({ line: every((w) => w.freed(shortName(who))), mention: Object.values(seats.who).filter((id) => id !== me) }));
     setSure(false);
     sound("tap");
     haptic("medium");
@@ -180,9 +183,32 @@ function FreeSeat({ w, seats, members, seat, now, at, onFree }) {
   return <Button variant="secondary" onPress={free}>{sure ? w.sure : w.freeSeat(shortName(who))}</Button>;
 }
 
+// The head's title, or a refused write said in its place: two lines of the
+// kit's small text over the title, which stays there unseen, so the head
+// keeps its height and nothing below it moves.
+const Titled = ({ line, style, children }) => (
+  <Text variant="title" truncate style={line ? { ...style, position: "relative", overflow: "visible" } : style}>
+    {line ? (
+      <>
+        <span aria-hidden="true" style={{ display: "block", visibility: "hidden", overflow: "hidden", textOverflow: "ellipsis" }}>{children}</span>
+        <span style={{ position: "absolute", left: 0, right: style?.paddingRight ?? 0, top: "50%", transform: "translateY(-50%)", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", whiteSpace: "normal", fontSize: "calc(clamp(11px, 4cqmin, 14px) * var(--s-type, 1))", lineHeight: 1.1, fontWeight: 650, letterSpacing: 0 }}>{line}</span>
+      </>
+    ) : children}
+  </Text>
+);
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
-  const [state, apply] = useSharedState();
+  const [state, put] = useSharedState();
+  // A write the host turned away (offline, say): the runtime has already put
+  // it back, and the post says so until the next one.
+  const [failed, setFailed] = useState(false);
+  const wrote = (write) => {
+    setFailed(false);
+    Promise.resolve(write).catch((e) => { if (e?.code !== "full") setFailed(true); });
+    return write;
+  };
+  const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
   // When the game last moved: what `FreeSeat` counts from.
@@ -200,7 +226,6 @@ export default function App() {
   const score = { A: count("A"), B: count("B") };
   const over = score.A + score.B === N * N;
   const first = (side) => seats.name(side)?.split(" ")[0];
-  const myName = members?.find((m) => m.userId === me)?.displayName ?? me.replace(/^@/, "").split(":")[0];
   const winner = over && score.A !== score.B ? (score.A > score.B ? "A" : "B") : null;
 
   // A line drawn while the post is open: chalked in from one peg to the
@@ -245,6 +270,15 @@ export default function App() {
     : alone ? (seats.mine ? w.waiting : w.plays(first(sat), w.by[sat]))
     : seats.who[turn] ? (again ? w.again(first(turn)) : seats.mine ? w.turn(first(turn)) : w.movesAs(first(turn), w.side[turn]))
     : w.open;
+  // The line stays while the head says what it said when the write was
+  // turned away: a move, a turn or a result coming in takes it off.
+  const failedAt = useRef(null);
+  const refused = failed && (failedAt.current === null || failedAt.current === title);
+  useEffect(() => {
+    if (!failed) failedAt.current = null;
+    else if (failedAt.current === null) failedAt.current = title;
+    else if (failedAt.current !== title) setFailed(false);
+  }, [failed, title]);
 
   const draw = (id) => {
     if (over || drawn.has(id)) return;
@@ -266,10 +300,10 @@ export default function App() {
     const ended = mine.A + mine.B === N * N;
     const other = turn === "A" ? "B" : "A";
     const top = mine.A === mine.B ? null : mine.A > mine.B ? "A" : "B";
-    const topName = top === turn ? myName : top ? seats.name(top) ?? "" : "";
+    const high = Math.max(mine.A, mine.B), low = Math.min(mine.A, mine.B);
     const line = every((w) => ended
-      ? top ? w.won(topName, Math.max(mine.A, mine.B), Math.min(mine.A, mine.B)) : w.draw
-      : won ? w.boxed(myName, won) : w.drew(myName));
+      ? !top ? w.draw : top === turn || seats.who[top] === me ? w.win(high, low) : w.won(seats.name(top) ?? "", high, low)
+      : won ? w.boxed(won) : w.drew);
     // A closed box keeps the turn, so nobody is told; the last box tells the
     // other player how it ended — never «your move» on a finished game.
     const told = ended ? { result: seats.who[other] !== me ? seats.who[other] : undefined } : won ? {} : seats.ping(other);
@@ -319,7 +353,7 @@ export default function App() {
   // of the one already sitting — a quiet «waiting».
   const sit = (side) => {
     const other = seats.who[side === "A" ? "B" : "A"];
-    seats.sit(side, summary({ line: every((w) => w.plays(myName.split(" ")[0], w.by[side])), ...(other && other !== me ? { mention: [other] } : {}) }));
+    wrote(seats.sit(side, summary({ line: every((w) => w.sat(w.side[side])), ...(other && other !== me ? { mention: [other] } : {}) })));
     sound("tap");
     haptic("light");
   };
@@ -333,7 +367,7 @@ export default function App() {
     <Scene theme="night" bg="radial-gradient(130% 100% at 30% 0%, #3d5a53, #1f302c 70%, #182522)">
       <style>{CSS}</style>
       <Stack>
-        <Text variant="title" truncate>{title}</Text>
+        <Titled line={refused ? w.failed : null}>{title}</Titled>
         <Square>
           <svg ref={svgRef} viewBox="0 0 100 100" style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
             <defs>
@@ -388,7 +422,7 @@ export default function App() {
         </div>
         <Only in="expanded">
           <FreeSeat w={w} seats={seats} members={members} seat={over ? undefined : turn} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
-          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={moves.length > 0 && !over} onLeave={clear} />
+          <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={moves.length > 0 && !over} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>
     </Scene>

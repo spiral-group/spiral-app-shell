@@ -12,22 +12,22 @@ const WORDS = {
   uk: {
     title: "Спільний список", add: "Додати", placeholder: "Що додати?", empty: "Поки порожньо — напишіть першу справу",
     left: (n, all) => `Лишилось ${n} з ${all}`, allDone: "Усе зроблено!", done: (n, all) => `${n} з ${all}`,
-    added: (who, what) => `${who} додає: ${what}`, did: (who, what) => `${who}: ${what} ✓`, finished: "Список закрито — усе зроблено 🎉",
-    forYou: (who, what) => `${who} просить вас: ${what}`, assign: (what) => `Кому: ${what}`, nobody: "Нікому", clear: "Прибрати зроблене",
+    added: (what) => `додано: ${what}`, did: (what) => `${what} ✓`, finished: "Список закрито — усе зроблено 🎉",
+    forYou: (who, what) => `${what} → ${who}`, mine: (what) => `взято на себе: ${what}`, assign: (what) => `Кому: ${what}`, nobody: "Нікому", clear: "Прибрати зроблене",
     remove: "Прибрати ✕", more: (what) => `Дії: ${what}`, full: "Список повний — приберіть зроблене", failed: "Не вдалося записати — спробуйте ще раз",
   },
   ru: {
     title: "Общий список", add: "Добавить", placeholder: "Что добавить?", empty: "Пока пусто — напишите первое дело",
     left: (n, all) => `Осталось ${n} из ${all}`, allDone: "Всё сделано!", done: (n, all) => `${n} из ${all}`,
-    added: (who, what) => `${who} добавляет: ${what}`, did: (who, what) => `${who}: ${what} ✓`, finished: "Список закрыт — всё сделано 🎉",
-    forYou: (who, what) => `${who} просит вас: ${what}`, assign: (what) => `Кому: ${what}`, nobody: "Никому", clear: "Убрать сделанное",
+    added: (what) => `добавлено: ${what}`, did: (what) => `${what} ✓`, finished: "Список закрыт — всё сделано 🎉",
+    forYou: (who, what) => `${what} → ${who}`, mine: (what) => `взято на себя: ${what}`, assign: (what) => `Кому: ${what}`, nobody: "Никому", clear: "Убрать сделанное",
     remove: "Убрать ✕", more: (what) => `Действия: ${what}`, full: "Список полон — уберите сделанное", failed: "Не удалось записать — попробуйте ещё раз",
   },
   en: {
     title: "Shared list", add: "Add", placeholder: "What's next?", empty: "Nothing yet — write the first one",
     left: (n, all) => `${n} of ${all} left`, allDone: "All done!", done: (n, all) => `${n} of ${all}`,
-    added: (who, what) => `${who} added: ${what}`, did: (who, what) => `${who}: ${what} ✓`, finished: "List closed — all done 🎉",
-    forYou: (who, what) => `${who} asks you: ${what}`, assign: (what) => `Who for: ${what}`, nobody: "Nobody", clear: "Clear what's done",
+    added: (what) => `added: ${what}`, did: (what) => `${what} ✓`, finished: "List closed — all done 🎉",
+    forYou: (who, what) => `${what} → ${who}`, mine: (what) => `taking on ${what}`, assign: (what) => `Who for: ${what}`, nobody: "Nobody", clear: "Clear what's done",
     remove: "Remove ✕", more: (what) => `Options: ${what}`, full: "The list is full — clear what's done", failed: "Couldn't save that — try again",
   },
 };
@@ -93,7 +93,6 @@ export default function App() {
 
   const member = (id) => members?.find((m) => m.userId === id);
   const nameOf = (id) => member(id)?.displayName ?? id.replace(/^@/, "").split(":")[0];
-  const myName = nameOf(me).split(" ")[0];
 
   // The list is the room's order; what is done sinks. An item is a line in a
   // list, and its tick and its person sit beside it by id: one person ticking
@@ -113,7 +112,7 @@ export default function App() {
   // A refused write is said, and the list goes back to what the room holds.
   const write = (op, said) => {
     setFailed(false);
-    Promise.resolve(apply(op, said)).catch(() => setFailed(true));
+    Promise.resolve(apply(op, said)).catch((e) => { if (e?.code !== "full") setFailed(true); });
   };
 
   const add = () => {
@@ -121,7 +120,7 @@ export default function App() {
     if (!text || items.length >= MAX_ITEMS) return;
     write(
       { listAppend: { path: "items", item: { id: Math.random().toString(36).slice(2, 10), text, by: me } } },
-      summary({ line: every((w) => w.added(myName, brief(text))) }),
+      summary({ line: every((w) => w.added(brief(text))) }),
     );
     setDraft("");
     sound("tap");
@@ -138,7 +137,7 @@ export default function App() {
     const last = open.length === 1;
     write(
       { set: { path: ["done", x.id], value: me } },
-      summary({ line: every((w) => (last ? w.finished : w.did(myName, brief(x.text)))) }),
+      summary({ line: every((w) => (last ? w.finished : w.did(brief(x.text)))) }),
     );
     sound("pick");
     haptic(last ? "success" : "light");
@@ -172,7 +171,7 @@ export default function App() {
     }
     write(
       { set: { path: ["for", x.id], value: id } },
-      summary({ line: every((w) => w.forYou(myName, brief(x.text))), mention: id === me ? undefined : id }),
+      summary({ line: every((w) => (id === me ? w.mine(brief(x.text)) : w.forYou(nameOf(id).split(" ")[0], brief(x.text)))), mention: id === me ? undefined : id }),
     );
     sound("pick");
     haptic("light");
