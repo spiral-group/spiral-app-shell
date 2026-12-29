@@ -47,6 +47,9 @@ const said = (words, l = language()) =>
   typeof words === "string" ? words : words?.[l] ?? words?.en ?? Object.values(words ?? {})[0] ?? "";
 const every = (say) => Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [l, say(w)]));
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+// What is sealed is the answer and when (`{ t, at }`); the version before
+// sealed the answer alone.
+const textOf = (v) => (isObject(v) ? v.t : v);
 
 // `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
 // FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
@@ -145,6 +148,35 @@ const Envelope = ({ m, i, sealed, open, label }) => {
   );
 };
 
+// A write that every phone makes on one event goes out phone after phone. All at
+// once they take each other's numbers, and one that lost twice is gone, and its
+// person told. `ahead` is how many are to write before this phone: its turn is as
+// soon as they have, or a second for each that keeps silent (a post not open),
+// three at most. Refused, or lost twice, it goes out again, later each time. `key`
+// names the event; empty, there is nothing to write. What a post finds when it is
+// opened goes at once: the others are long done.
+const useInTurn = (key, ahead, write) => {
+  const turn = useRef({});
+  const found = useRef(key);
+  const [again, redraw] = useState(0);
+  useEffect(() => {
+    if (!key) return undefined;
+    if (turn.current.key !== key) turn.current = { key, tries: 0 };
+    const mine = turn.current;
+    if (mine.full) return undefined;
+    const t = setTimeout(() => {
+      mine.wait = 3 * 2 ** mine.tries;
+      mine.tries += 1;
+      write().catch((e) => {
+        mine.full = e?.code === "full";
+        mine.wait *= 5;
+        redraw((n) => n + 1);
+      });
+    }, (mine.tries ? Math.min(600, mine.wait) : key === found.current ? 0 : Math.min(3, ahead) + Math.max(0, ahead - 3) / 3) * 1000);
+    return () => clearTimeout(t);
+  }, [key, ahead, again]);
+};
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const [state, apply] = useSharedState();
@@ -163,25 +195,46 @@ export default function App() {
   const asked = state.q ?? 0;
   const question = typeof asked === "string" ? asked : said(QUESTIONS[Number(asked) % QUESTIONS.length]);
 
-  // Everyone seals, and every phone opens its own as soon as the whole room
-  // has sealed — or someone says «open them all». A phone that is not on
-  // screen opens when its owner next looks. The whole room is the people in
-  // it, and only once the roster has answered: it can come after this phone's
-  // own corner does, and a single phone opening too soon opens the round for
-  // everyone, with someone still to answer.
-  const allIn = (ids) => ids.length >= 2 && people.length > 0 && people.every((m) => ids.includes(m.userId));
-  const envelope = useSealed(`a${round}`, {
-    openWhen: (sealed) => state.reveal === round || allIn(sealed),
-    latestOnly: true,
-  });
-  const { sealed, opened, mine } = envelope;
+  const by = isObject(state.by) ? state.by : {};
+  const keysOf = (id, at) => (isObject(by[id]) && isObject(by[id][at]) ? Object.keys(by[id][at]) : []);
+  const slot = `a${round}`;
+  const iSealed = keysOf(me, "sealed").includes(slot);
 
-  const iSealed = sealed.includes(me);
+  // Everyone seals, and every phone opens its own as soon as the whole room
+  // has sealed, or someone says «open them all» by opening theirs. A phone that
+  // is not on screen opens when its owner next looks. The whole room is the
+  // people in it, and only once the roster has answered: it can come after this
+  // phone's own corner does, and a single phone opening too soon opens the round
+  // for everyone, with someone still to answer. Whoever seals last opens in the
+  // same action (`openWhen`); the others in turn, below.
+  const allIn = (ids) => ids.length >= 2 && people.length > 0 && people.every((m) => ids.includes(m.userId));
+  const envelope = useSealed(slot, { openWhen: (ids) => !iSealed && allIn(ids), latestOnly: true });
+  const { sealed, opened } = envelope;
+  const mine = textOf(envelope.mine);
+
   const revealed = Object.keys(opened).length > 0;
   const silent = people.filter((m) => !sealed.includes(m.userId));
+  // After whoever opened before this phone, in the order of their ids, round and
+  // round: the first after an open envelope is next.
+  const queue = [...sealed].sort();
+  const place = queue.indexOf(me);
+  const after = queue.findIndex((_, k) => opened[queue[(place - k - 1 + queue.length) % queue.length]] !== undefined);
+  const due = iSealed && mine !== undefined && !keysOf(me, "opened").includes(slot) && (revealed || state.reveal === round || allIn(sealed));
+  useInTurn(due ? slot : "", after < 0 ? place : after, () => envelope.open());
+  // A closed envelope is said to be closed only when nobody has opened for a while.
+  const news = `${round}:${Object.keys(opened).length}`;
+  const [settled, setSettled] = useState(news);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(news), 4000);
+    return () => clearTimeout(t);
+  }, [news]);
   // Two envelopes open a round early, but a lone one in a room that never
   // answers would wait for ever: after an hour, on the host's clock, it opens too.
-  const quiet = now !== undefined && now - (Number(state.at) || 0) >= WAIT_MS;
+  // The hour is sealed with the answer, so an answer is one action: with a time
+  // beside it, two people sealing at once took each other's place twice, and an
+  // answer was lost. `state.at` is the version before's.
+  const sealedAt = isObject(envelope.mine) ? envelope.mine.at : state.at;
+  const quiet = now !== undefined && sealedAt !== undefined && now - (Number(sealedAt) || 0) >= WAIT_MS;
 
   const [draft, setDraft] = useState("");
   const [ownQuestion, setOwnQuestion] = useState("");
@@ -200,15 +253,12 @@ export default function App() {
 
   // A round's envelopes are only worth keeping while it is played: a post's
   // state is 16 KB. Each phone clears its own, the only ones it may touch.
-  const own = isObject(state.by) && isObject(state.by[me]) ? state.by[me] : {};
-  const stale = [
-    ...Object.keys(isObject(own.sealed) ? own.sealed : {}).map((k) => ["sealed", k]),
-    ...Object.keys(isObject(own.opened) ? own.opened : {}).map((k) => ["opened", k]),
-  ].filter(([, k]) => k !== `a${round}`);
-  useEffect(() => {
-    if (stale.length === 0) return;
-    apply({ batch: { ops: stale.slice(0, 40).map(([slot, k]) => ({ del: { path: Spiral.mine(slot, k) } })) } })?.catch?.(() => {});
-  }, [round, stale.length]);
+  const clear = (keep) => ["sealed", "opened"].flatMap((at) => keysOf(me, at).filter((k) => k !== keep).map((k) => ({ del: { path: Spiral.mine(at, k) } })));
+  const old = clear(slot);
+  // Who has some of the round before; what is older is of a phone long closed.
+  const clearing = Object.keys(by).filter((id) => keysOf(id, "sealed").includes(`a${round - 1}`)).sort();
+  // One refused waits for the next round, as in a full post: nobody asked for it.
+  useInTurn(old.length ? slot : "", Math.max(0, clearing.indexOf(me)), () => apply({ batch: { ops: old.slice(0, 40) } }).catch(() => Promise.reject({ code: "full" })));
 
   const seal = async () => {
     const text = draft.trim().slice(0, MAX_TEXT);
@@ -219,8 +269,7 @@ export default function App() {
     const last = allIn([...sealed, me]);
     const line = every((w) => (last ? w.reveal : w.answered));
     try {
-      apply({ set: { path: "at", value: now ?? 0 } })?.catch?.(() => {});
-      await envelope.seal(text, summary({ line, mention: last ? others : undefined }));
+      await envelope.seal({ t: text, at: now ?? 0 }, summary({ line, mention: last ? others : undefined }));
       setFailed(false);
     } catch (e) {
       if (e?.code !== "full") setFailed(true);
@@ -237,7 +286,10 @@ export default function App() {
   const openAll = () => {
     sound("pick");
     haptic("medium");
-    wrote(apply({ set: { path: "reveal", value: round } }, summary({ line: every((w) => w.reveal), mention: sealed.filter((id) => id !== me) })));
+    const told = summary({ line: every((w) => w.reveal), mention: sealed.filter((id) => id !== me) });
+    // One action, not two: an envelope opened opens the round. A phone that
+    // hasn't this person's answer can only ask the others to.
+    wrote(mine === undefined ? apply({ set: { path: "reveal", value: round } }, told) : envelope.open(told));
   };
 
   const remind = () => {
@@ -251,7 +303,7 @@ export default function App() {
   const ask = (q, line) => {
     sound("pop");
     haptic("light");
-    return wrote(apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "q", value: q } }, { del: { path: "reveal" } }] } }, summary({ line })));
+    return wrote(apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { set: { path: "q", value: q } }, { del: { path: "reveal" } }, ...clear().slice(0, 40)] } }, summary({ line })));
   };
   const next = () => ask((typeof asked === "number" ? asked : round) + 1 + Math.floor(Math.random() * 3), every((w) => w.fresh));
   const askOwn = () => {
@@ -262,7 +314,7 @@ export default function App() {
     Promise.resolve(ask(text, text)).catch(() => setOwnQuestion(text));
   };
 
-  const results = sealed.map((id) => ({ id, text: opened[id] }));
+  const results = sealed.map((id) => ({ id, text: textOf(opened[id]) }));
   const notesRef = useRef(null);
   // At the reveal the flaps lift first; the notes come out after them.
   const [notesFor, setNotesFor] = useState(revealed ? round : 0);
@@ -301,7 +353,7 @@ export default function App() {
               {results.map((r) => (
                 <div key={r.id} className={`ba-note${r.text === undefined ? " ba-shut" : ""}`} style={{ "--wax": WAX[Math.max(0, people.findIndex((m) => m.userId === r.id)) % WAX.length] }}>
                   <Avatar name={nameOf(r.id)} userId={r.id} src={member(r.id)?.avatarUrl} size={28} />
-                  <div><small>{first(r.id)}</small><p>{r.text ?? `✉️ ${w.opens}`}</p></div>
+                  <div><small>{first(r.id)}</small><p>{r.text ?? (settled === news ? `✉️ ${w.opens}` : "✉️")}</p></div>
                 </div>
               ))}
             </div>}

@@ -236,11 +236,18 @@ export default function App() {
   const artist = typeof state.artist === "string" ? state.artist : undefined;
   const strokes = Array.isArray(state.strokes) ? state.strokes : [];
   const guesses = Array.isArray(state.guesses) ? state.guesses : [];
-  const done = isObject(state.done) ? state.done : undefined;
-  // A round scores once, under its own key, whoever else presses at the time.
-  const wins = isObject(state.wins) ? state.wins : {};
+  // How a round ended is said by the artist's phone, in the artist's own corner:
+  // a write that is all in its author's corner means the same whenever it lands,
+  // so one that lost its place in the room is sent again, and nobody is told that
+  // their move didn't count. `state.done` and `state.wins`: the version before.
+  const by = isObject(state.by) ? state.by : {};
+  const corner = (id, at) => (isObject(by[id]) && isObject(by[id][at]) ? by[id][at] : {});
+  const verdict = corner(artist, "done")[round] ?? state.done;
+  // A round scores once, under its own key, for whoever guessed and whoever drew.
+  const wins = { ...state.wins };
+  for (const id of Object.keys(by)) for (const [k, end] of Object.entries(corner(id, "done"))) if (end?.by) wins[k] = [end.by, id];
   const points = {};
-  for (const pair of Object.values(wins)) for (const id of Array.isArray(pair) ? pair : []) points[id] = (points[id] ?? 0) + 1;
+  for (const [k, pair] of Object.entries(wins)) if (Number(k) >= round - KEPT_ROUNDS) for (const id of Array.isArray(pair) ? pair : []) points[id] = (points[id] ?? 0) + 1;
   const iDraw = artist === me;
   const ink = JSON.stringify(strokes).length;
 
@@ -249,6 +256,8 @@ export default function App() {
   const sealed = artist !== undefined && seal.sealed.includes(artist);
   const word = iDraw && sealed ? seal.mine : undefined;
   const openedWord = artist !== undefined ? seal.opened[artist] : undefined;
+  // Over once the word is open too: either of the two can arrive first.
+  const done = verdict && (openedWord !== undefined || !sealed) ? verdict : undefined;
   const nameOf = (i) => THINGS[Number(i)]?.[l] ?? "…";
   // An artist who took the chalk and went: after a while, on the host's clock,
   // anyone may start over. Once the word is in, the full view always can.
@@ -269,8 +278,11 @@ export default function App() {
   // wipes the board before the room has seen the word.
   const [settling, setSettling] = useState(false);
   const slate = useRef(null);
+  const told = useRef("");
   useChanged(done ? `${round}:${done.by ?? ""}` : "", (now) => {
-    if (!now) return;
+    // Once, however often a refused verdict is taken back.
+    if (!now || told.current === now) return;
+    told.current = now;
     sound(done?.by ? "win" : "lose");
     haptic(done?.by === me ? "success" : "medium");
     if (done?.by) burst(slate.current, { from: [0.5, 0.35], colors: [...CHALK, "#ffd84d"], count: 30 });
@@ -280,39 +292,55 @@ export default function App() {
 
   // A round's seal is only worth keeping while it is played: a post's state
   // is 16 KB. Each phone clears its own, the only ones it may touch.
-  const own = isObject(state.by) && isObject(state.by[me]) ? state.by[me] : {};
-  const stale = [
-    ...Object.keys(isObject(own.sealed) ? own.sealed : {}).map((k) => ["sealed", k]),
-    ...Object.keys(isObject(own.opened) ? own.opened : {}).map((k) => ["opened", k]),
-  ].filter(([, k]) => k !== slot);
+  const stale = ["sealed", "opened"].flatMap((at) => Object.keys(corner(me, at)).map((k) => [at, k])).filter(([, k]) => k !== slot);
+  // Once a round: one the room lost is sent again by itself, and one refused can
+  // wait, since the app says so to someone who did nothing.
+  const cleared = useRef(0);
   useEffect(() => {
-    if (stale.length === 0) return;
+    if (stale.length === 0 || cleared.current === round) return;
+    cleared.current = round;
     apply({ batch: { ops: stale.slice(0, 40).map(([slot, k]) => ({ del: { path: Spiral.mine(slot, k) } })) } })?.catch?.(() => {});
   }, [round, stale.length]);
 
   // Only the artist's phone can say a guess is right. It looks at every guess
   // it has not seen, here and after a reload, and opens the word for the room.
-  const judging = useRef("");
-  const finish = async (by) => {
-    const key = `${round}:${by ?? ""}`;
-    if (judging.current === key || word === undefined || done) return;
-    judging.current = key;
+  // Refused, or lost twice, the verdict goes out again: the app says each such
+  // failure to someone who did nothing, so each waits longer.
+  const judging = useRef({});
+  const [asked, askAgain] = useState(0);
+  const finish = async (winner, byHand) => {
+    const key = `${round}:${winner ?? ""}`;
+    if (judging.current.key !== key) judging.current = { key, winner, tries: 0 };
+    const mine = judging.current;
+    if (mine.busy || (mine.sent && !byHand) || word === undefined || done) return;
+    mine.sent = mine.busy = true;
+    let seconds = 3;
     try {
-      await seal.open();
-      const shown = (w2, i) => (by ? w2.guessed(first(by), THINGS[word][i]) : w2.shown(THINGS[word][i]));
-      const ops = [{ setIfAbsent: { path: "done", value: by ? { by } : {} } }];
-      if (by) ops.push({ setIfAbsent: { path: ["wins", String(round)], value: [by, me] } });
-      await apply({ batch: { ops } }, summary({ line: every(shown), turn: by }));
+      if (openedWord === undefined) await seal.open();
+      if (!verdict) {
+        const shown = (w2, i) => (winner ? w2.guessed(first(winner), THINGS[word][i]) : w2.shown(THINGS[word][i]));
+        const old = Object.keys(corner(me, "done")).filter((k) => Number(k) <= round - KEPT_ROUNDS).map((k) => ({ del: { path: Spiral.mine("done", k) } }));
+        await apply({ batch: { ops: [{ setIfAbsent: { path: Spiral.mine("done", String(round)), value: winner ? { by: winner } : {} } }, ...old] } }, summary({ line: every(shown), turn: winner }));
+      }
+      setNote("");
     } catch (e) {
-      judging.current = "";
-      if (e?.code !== "full") setNote(w.failed);
+      mine.busy = false;
+      if (e?.code === "full") return;
+      setNote(w.failed);
+      seconds = 15;
     }
+    mine.busy = false;
+    setTimeout(() => { mine.sent = false; askAgain((n) => n + 1); }, Math.min(600, seconds * 2 ** mine.tries) * 1000);
+    mine.tries += 1;
   };
   useEffect(() => {
     if (!iDraw || word === undefined || done) return;
     const right = guesses.find((g) => hits(word, g.t));
+    // Half of it is in, the word or the verdict, and the other half was lost.
+    const half = verdict ? verdict.by ?? null : openedWord !== undefined ? judging.current.winner : undefined;
     if (right) finish(right.by);
-  }, [guesses.length, word, Boolean(done), iDraw]);
+    else if (half !== undefined) finish(half);
+  }, [guesses.length, word, Boolean(done), iDraw, asked]);
 
   const take = () => {
     if (!members) return;
@@ -379,14 +407,13 @@ export default function App() {
   const showWord = () => {
     if (!sure) { setSure(true); haptic("warning"); return; }
     setSure(false);
-    finish(null);
+    finish(null, true);
   };
   const next = (line) => {
     sound("pop");
     haptic("medium");
     setNote("");
-    const old = Object.keys(wins).filter((k) => Number(k) <= round - KEPT_ROUNDS).map((k) => ({ del: { path: ["wins", k] } }));
-    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { del: { path: "artist" } }, { del: { path: "done" } }, { set: { path: "strokes", value: [] } }, { set: { path: "guesses", value: [] } }, ...old] } }, line ? summary({ line }) : undefined)?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
+    apply({ batch: { ops: [{ set: { path: "round", value: round + 1 } }, { del: { path: "artist" } }, { del: { path: "done" } }, { set: { path: "strokes", value: [] } }, { set: { path: "guesses", value: [] } }] } }, line ? summary({ line }) : undefined)?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
   const restart = () => {
     if (!sure) { setSure(true); haptic("warning"); return; }
@@ -480,7 +507,7 @@ export default function App() {
                 {(g) => (
                   <Row between>
                     <Text variant="body" truncate>{first(g.by)}: {g.t}</Text>
-                    {iDraw && !done && word !== undefined && <Button variant="secondary" onPress={() => finish(g.by)}>{w.yes}</Button>}
+                    {iDraw && !done && word !== undefined && <Button variant="secondary" onPress={() => finish(g.by, true)}>{w.yes}</Button>}
                   </Row>
                 )}
               </List>

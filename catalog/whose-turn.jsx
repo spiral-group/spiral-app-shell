@@ -100,16 +100,28 @@ export default function App() {
   const away = isObject(state.away) ? state.away : {};
   const rota = people.filter((m) => !away[m.userId]);
   const after = (id) => rota.find((m) => m.userId > id) ?? rota[0];
-  const current = typeof state.after === "string" ? after(state.after) : rota[0];
+  // Whoever ends a turn says so in their own corner, under the turn's number, so
+  // the room sends a press that lost its place again, and two for one turn say the
+  // same. The newest number counts; of a Done and a Skip for it, the Done.
+  // `state.after`, `doneAt`, `doneBy`, `count`: from the version before.
+  const corners = Object.values(isObject(state.by) ? state.by : {}).filter(isObject);
+  const newest = (key) => corners.map((c) => c[key]).filter((c) => isObject(c) && Number.isSafeInteger(c.n) && typeof c.who === "string")
+    .reduce((a, b) => (!a || b.n > a.n || (b.n === a.n && b.who < a.who) ? b : a), undefined);
+  const lastDone = newest("done") ?? { n: 0, who: state.doneBy, at: state.doneAt };
+  const lastSkip = newest("skip");
+  const last = lastSkip?.n > lastDone.n ? lastSkip : lastDone.n ? lastDone : { n: 0, who: state.after };
+  const turn = last.n + 1;
+  const current = typeof last.who === "string" ? after(last.who) : rota[0];
   const next = current ? after(current.userId) : undefined;
   const mine = current?.userId === me;
 
-  const doneAt = Number(state.doneAt) || 0;
+  const doneAt = Number(lastDone.at) || 0;
   const dayOf = (t) => new Date(t).setHours(0, 0, 0, 0);
   const since = doneAt && now ? Math.max(0, Math.round((dayOf(now) - dayOf(doneAt)) / 86400000)) : null;
   const late = since !== null && since > CHORE.days ? since - CHORE.days : 0;
 
-  const counts = isObject(state.count) ? state.count : {};
+  // The highest anybody has written: two who press for one turn write the same.
+  const countOf = (id) => Math.max(0, ...[state, ...corners].map((c) => Number(c.count?.[id]) || 0));
 
   const [nudged, setNudged] = useState("");
   // A write the host turned away (offline, say): the runtime has already put
@@ -122,41 +134,57 @@ export default function App() {
   };
   // Whoever is up hears it land, wherever they pressed from.
   const [passed, setPassed] = useState(false);
+  // Once a turn: a press on its way again takes the turn back for a moment.
+  const called = useRef(0);
   useChanged(current?.userId ?? "", (id, before) => {
     if (!before) return;
     setPassed(true);
-    if (id === me) { sound("pop"); haptic("medium"); }
+    if (id !== me || called.current === turn) return;
+    called.current = turn;
+    sound("pop");
+    haptic("medium");
   });
 
+  // A finger that comes down as the turn passes meant the one before: the
+  // second tap of two, or somebody else's press for the same chore.
+  const open = useRef(turn);
+  open.current = turn;
+  const turnedAt = useRef(-1000);
+  useChanged(turn, () => { turnedAt.current = performance.now(); });
+  const pressing = useRef(false);
+  const early = () => pressing.current || performance.now() - turnedAt.current < 400;
+
   const pass = (ops, line) => {
-    wrote(apply({ batch: { ops: [{ set: { path: "after", value: current.userId } }, ...ops] } }, summary({ line, mention: next.userId === me ? undefined : next.userId })));
+    wrote(apply({ batch: { ops } }, summary({ line, mention: next.userId === me ? undefined : next.userId })));
     setNudged("");
   };
   // Anyone may press it for whoever did the job: a rota is kept by the room.
-  // The count is written as a number, not added to: two people pressing at
-  // once land on the same one, as they do on the same `after`.
   const done = async () => {
-    if (!current) return;
+    if (!current || early()) return;
     sound("win");
     haptic("success");
-    const at = await Spiral.time.now();
+    pressing.current = true;
+    const at = await Spiral.time.now().catch(() => now ?? 0);
+    pressing.current = false;
+    // Somebody else's got here meanwhile.
+    if (open.current !== turn) return;
     pass(
-      [{ set: { path: "doneAt", value: at } }, { set: { path: "doneBy", value: current.userId } }, { set: { path: ["count", current.userId], value: (Number(counts[current.userId]) || 0) + 1 } }],
+      [{ set: { path: Spiral.mine("done"), value: { n: turn, who: current.userId, at } } }, { set: { path: Spiral.mine("count", current.userId), value: countOf(current.userId) + 1 } }],
       every((w, l) => w.did(current.userId === me ? "" : firstOf(current.userId), said(CHORE.name, l), next.userId === me ? "" : firstOf(next.userId))),
     );
   };
   const skip = () => {
-    if (!current) return;
+    if (!current || early()) return;
     sound("tap");
     haptic("light");
-    pass([], every((w) => w.passed(current.userId === me ? "" : firstOf(current.userId), next.userId === me ? "" : firstOf(next.userId))));
+    pass([{ set: { path: Spiral.mine("skip"), value: { n: turn, who: current.userId } } }], every((w) => w.passed(current.userId === me ? "" : firstOf(current.userId), next.userId === me ? "" : firstOf(next.userId))));
   };
   const remind = () => {
     setNudged(current.userId);
     sound("tap");
     haptic("light");
     // Refused, nobody was reminded: the button comes back.
-    Promise.resolve(wrote(apply({ set: { path: "reminded", value: current.userId } }, summary({ line: every((w, l) => w.poke(said(CHORE.name, l))), mention: current.userId })))).catch(() => setNudged(""));
+    Promise.resolve(wrote(apply({ set: { path: Spiral.mine("reminded"), value: current.userId } }, summary({ line: every((w, l) => w.poke(said(CHORE.name, l))), mention: current.userId })))).catch(() => setNudged(""));
   };
   const setOnRota = (m, on) => {
     sound("tap");
@@ -167,7 +195,7 @@ export default function App() {
   const footer = [
     late ? w.late(late) : null,
     next && next.userId !== current?.userId ? w.next(firstOf(next.userId)) : null,
-    since !== null && state.doneBy ? w.last(firstOf(state.doneBy), w.ago(since)) : null,
+    since !== null && lastDone.who ? w.last(firstOf(lastDone.who), w.ago(since)) : null,
   ].filter(Boolean).join(" · ");
 
   // The chalk arrow points at whoever is up, and always goes round the same
@@ -237,7 +265,7 @@ export default function App() {
                 <Choice
                   label={m.displayName}
                   picked={!away[m.userId]}
-                  detail={w.times(Number(counts[m.userId]) || 0)}
+                  detail={w.times(countOf(m.userId))}
                   onPress={() => setOnRota(m, Boolean(away[m.userId]))}
                 />
               )}

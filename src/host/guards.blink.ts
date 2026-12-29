@@ -18,6 +18,9 @@ import { type Browser, chromium, type Frame, type Page } from "playwright";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+// @ts-expect-error — a plain .mjs module shared with the scripts.
+import { launchSilent } from "../../scripts/silent-browser.mjs";
+
 const guard = (name: string): string => readFileSync(resolve(__dirname, "../../android/assets/spiral-shell/host/guards", `${name}.js`), "utf8");
 const GUARDS = ["link-guard", "webrtc-removal", "clipboard-removal"].map(guard);
 
@@ -65,7 +68,7 @@ let page: Page;
 let child: Frame;
 
 beforeAll(async () => {
-  browser = await chromium.launch({ headless: true });
+  browser = await launchSilent(chromium);
   page = await serve(await browser.newPage(), GUARDS, `<!doctype html><body><iframe srcdoc="<body>child</body>"></iframe></body>`);
   await page.waitForFunction(() => document.querySelector("iframe")?.contentDocument?.body?.textContent === "child");
   child = page.frames().find((frame) => frame !== page.mainFrame())!;

@@ -42,10 +42,9 @@ const KIT = {
 };
 // Where each puller stands along the rope, from the middle out, in % of the
 // field. Measured in the studio, every frame of fast heaves: 13 % keeps two
-// faces of a team at least a face and 4 px apart (34 px in the chat's row
-// for a 28.6 px face, 43 px full screen for 36.6 px) even while the tapper
-// leans 4° further than the teammate; 34 % plus the team's own small travel
-// keeps the last face inside the field at the peak of a heave.
+// faces of a team a face and 4 px apart, in the row and full screen, even
+// while the tapper leans 4° further; 34 % keeps the last face inside the
+// field at the peak of a heave.
 const SPOTS = [8, 21, 34];
 // At the finish each team stands on its own half, spread out so nobody's
 // face is behind anybody else's: winners hopping, losers sat in the mud.
@@ -152,10 +151,8 @@ export default function App() {
   const arena = useRef(null);
   const headline = useRef(null);
 
-  // Teams by the ROOM's order of joining — first Blue, then Red, and so on.
-  // Each phone used to pick the smaller team from what it could see, so two
-  // people joining at once both saw it empty and both became Blue, with
-  // nobody left to pull against (§ 5.80).
+  // Teams by the ROOM's order of joining — first Blue, then Red, and so on —
+  // not by what a phone could see: two joining at once both became Blue (§ 5.80).
   const joined = [...new Set((Array.isArray(state.joined) ? state.joined : []).filter((id) => typeof id === "string"))];
   // Each person's team is their own choice, kept in their own corner
   // (`by.<id>.team`), so no other phone can move them. Someone who joined
@@ -167,14 +164,14 @@ export default function App() {
     const chosen = isObject(by[id]) ? by[id].team : undefined;
     return chosen === "L" || chosen === "R" ? chosen : i % 2 === 0 ? "L" : "R";
   };
-  // Everything about a round is kept under its number, so a pull or a claim
-  // still on its way from the last round cannot land in this one. The first
-  // round is 0: «Again» used to add 1 to nothing and start round 1 again,
-  // which every phone that had claimed round 1 then refused to claim (§ 5.80).
+  // Everything about a round is kept under its number, the first under 0, so a
+  // pull or a claim still on its way from the last cannot land in this one.
   const round = Number(state.round) || 0;
   const pullsNow = isObject(state.pulls) && isObject(state.pulls[String(round)]) ? state.pulls[String(round)] : {};
+  // Won by the round's first claim: a side and a score (once, a side alone).
   const winners = isObject(state.winners) ? state.winners : {};
-  const winner = winners[String(round)] === "L" || winners[String(round)] === "R" ? winners[String(round)] : null;
+  const claimed = [].concat(winners[round] ?? []).map((c) => (isObject(c) ? c : { t: c })).find((c) => c.t === "L" || c.t === "R");
+  const winner = claimed?.t ?? null;
   const mine = teamOf(me);
   const roster = { L: [], R: [] };
   for (const id of joined) roster[teamOf(id)].push(id);
@@ -193,9 +190,8 @@ export default function App() {
   };
   useEffect(() => () => { clearTimeout(timer.current); send(); }, [mine]);
 
-  // Pulls per player PULLING this round, so three who pull beat one who
-  // does, one who pulls hard beats three who do not — and a teammate who
-  // left the chat long ago does not halve the team. + is Blue's way.
+  // Pulls per player PULLING this round: one who pulls hard beats three who do
+  // not, and a teammate long gone does not halve the team. + is Blue's way.
   const total = { L: 0, R: 0 };
   const per = (t) => {
     let sum = 0, pulling = 0;
@@ -207,19 +203,32 @@ export default function App() {
     return sum / Math.max(1, pulling);
   };
   const lead = ready ? per("L") - per("R") : 0;
+  const scoreOf = (t) => `${Math.round(per(t))} : ${Math.round(per(t === "L" ? "R" : "L"))}`;
   const pos = winner ? (winner === "L" ? GOAL : -GOAL) : Math.max(-GOAL, Math.min(GOAL, lead));
 
-  // Whoever sees the ribbon over a line says so; of two at once, the room
-  // keeps the first (setIfAbsent), so every phone shows the same winner.
-  const claimed = useRef(-1);
+  // A player who sees the ribbon over a line says so; the room's first claim
+  // counts. It only adds to a list, so one that lost its place is sent again by
+  // itself. The app tells of each refused one: it isn't made again soon, nor by
+  // a watcher while a player is in the room. A full post takes none.
+  const played = !members || joined.some((id) => members.some((m) => m.userId === id));
+  const claim = useRef({});
   useEffect(() => {
-    if (winner || !ready || Math.abs(lead) < GOAL || claimed.current === round) return;
-    claimed.current = round;
-    if (unsent.current > 0) { clearTimeout(timer.current); send(); }
+    if (winner || !ready || Math.abs(lead) < GOAL || (!mine && played)) return;
+    if (claim.current.round !== round) claim.current = { round, tries: 0 };
+    const asked = claim.current;
+    if (asked.sent) return;
+    asked.sent = true;
+    const answered = (e) => {
+      if (e?.code === "full") return;
+      setTimeout(() => { asked.sent = false; redraw((n) => n + 1); }, (e ? 60_000 : 4000) * 2 ** asked.tries);
+      asked.tries += 1;
+    };
     const t = lead > 0 ? "L" : "R";
-    // Whoever sees it first says it: a refusal here is the room's, not this
-    // person's move, and another phone will claim it.
-    put({ setIfAbsent: { path: ["winners", String(round)], value: t } }, summary({ line: every((w) => w.won(w.T[t])) }))?.catch?.(() => {});
+    // The winners first: two claims at once take each other's place.
+    if (t !== mine && !asked.tries) { answered(); return; }
+    const item = { t, s: scoreOf(t) };
+    if (unsent.current > 0) { clearTimeout(timer.current); send(); }
+    put({ listAppend: { path: ["winners", String(round)], item } }, summary({ line: every((w) => w.won(w.T[t])) })).then(answered, answered);
   });
   // Heard by everyone pulling when it lands — not when a finished game opens.
   useChanged(winner, (t) => {
@@ -263,17 +272,15 @@ export default function App() {
   // The ribbon's knot sits where the two halves of the rope meet.
   const sagPx = 0.8 * fieldW * Math.tan((SAG * Math.PI) / 180);
 
-  // How each puller stands at rest: upright while waiting, braced back while
-  // pulling; at the finish the winners stand up to cheer and the losers sit
-  // down in the mud on their own side.
+  // How each puller stands at rest: upright while waiting, braced while pulling;
+  // at the finish the winners stand and cheer, the losers sit in the mud.
   const UP = "translateY(0%) rotate(0deg)";
   const SAT = (t) => `translateY(16%) ${lean(t, 8)}`;
   const restOf = (t, won = winner) => (won ? (won === t ? UP : SAT(t)) : ready ? `translateY(0%) ${lean(t, 9)}` : UP);
 
-  // One heave: the team leans back from the feet and springs upright, the
-  // tapper a little harder; heels dig in; the rope snaps taut and trembles;
-  // the braid runs through the hands; the ribbon swings; the other team is
-  // yanked forward. Seen on every phone as a team's count grows.
+  // One heave: the team leans back and springs upright, the tapper a little
+  // harder; heels dig in; the rope snaps taut; the braid runs; the ribbon
+  // swings; the other team is yanked forward. Seen on every phone.
   const heave = (t, hardest) => {
     const other = t === "L" ? "R" : "L";
     for (const id of roster[t].slice(0, 3)) {
@@ -299,11 +306,9 @@ export default function App() {
     }
   });
 
-  // The balance: rope and ribbon go all the way, the teams a little less —
-  // the rope runs through their hands — together, on a spring that just
-  // overshoots.
-  // At the finish the teams leave the rope where it fell and stand on their
-  // own halves; the rope drops to the grass, slack.
+  // The balance: rope and ribbon go all the way, the teams a little less, on a
+  // spring that just overshoots. At the finish the teams stand on their own
+  // halves and the rope drops to the grass, slack.
   const shift = (-pos / GOAL) * REACH;
   const crewShift = winner ? 0 : shift * 0.08;
   const ropeOf = (sh, won) => `translate(${sh}%, ${won ? dropPx : 0}px)`;
@@ -330,8 +335,7 @@ export default function App() {
     }
   }, [danger]);
 
-  // The tapper's own reward: a «+1» rising from their puller, and a streak
-  // «×N» with speed lines when the taps come fast.
+  // The tapper's own reward: a «+1» from their puller, and a streak «×N».
   const streak = useRef(0);
   const cheer = () => {
     const now = performance.now();
@@ -361,10 +365,9 @@ export default function App() {
     }
   };
 
-  // The finish, as its own moment: the rope drops slack to the grass, the
-  // winners walk out onto their half and hop with their arms up, the losers
-  // sit down in the mud on theirs with a splash; a banner in the winners'
-  // colour sweeps across, confetti follows, and only then «Again».
+  // The finish, as its own moment: the rope drops slack, the winners walk out
+  // and hop with their arms up, the losers sit down in the mud with a splash;
+  // the winners' banner sweeps across, confetti follows, only then «Again».
   // A phone that opens a finished round sees the end at once.
   const [stage, setStage] = useState(winner ? 2 : 0);
   const wasWinner = useRef(winner);
@@ -409,11 +412,9 @@ export default function App() {
     return () => timers.forEach(clearTimeout);
   }, [winner, round]);
 
-  // Joining is a choice (operator, 2026-11-13: Марко picked Red and the room
-  // made him Blue — the team used to be the parity of the join order, and
-  // where he tapped was never read). A button names the side; a tap on a
-  // half of the field joins that half; a tap in the middle joins the side
-  // with fewer players. The first one in a chat of two calls the other.
+  // Joining is a choice (operator, 2026-11-13). A button names the side; a tap
+  // on a half of the field joins that half, in the middle the side with fewer
+  // players. The first one in a chat of two calls the other.
   const join = (t) => {
     if (!members || mine) return;
     const other = members.length === 2 && joined.length === 0 ? members.find((m) => m.userId !== me)?.userId : undefined;
@@ -425,28 +426,27 @@ export default function App() {
     haptic("medium");
   };
   // A player may change sides whenever no round is being pulled: between
-  // rounds (after a win, before «Again»), and while a round cannot start
-  // because a side is empty. Only ever their own choice, in their own corner.
+  // rounds, and while one cannot start because a side is empty.
+  const refusedMove = useRef(false);
   const switchTo = (t, quiet = false) => {
     if (!mine || t === mine || (ready && !winner)) return;
     const write = put({ set: { path: Spiral.mine("team"), value: t } }, summary({ line: every((w) => w.joined(w.by[t])) }));
-    // The move made for a stuck player is the post's: its refusal stays quiet.
-    if (quiet) write?.catch?.(() => {});
+    // Made for a stuck player: refused, it stays quiet and isn't made again.
+    if (quiet) write.catch(() => { refusedMove.current = true; });
     else wrote(write);
     sound("pop");
     haptic("light");
   };
-  // A room can end up all on one side — two people tapping Blue at once, or
-  // someone moving to the winners before «Again». Then the round can never
-  // start. Everyone on the full side is offered the move; and if nobody takes
-  // it, the one who joined that side last moves by themselves after a while
-  // (their own phone, their own corner), as the old join order would have.
+  // A room can end up all on one side — two tapping Blue at once, or someone
+  // moving to the winners before «Again» — and the round can never start.
+  // Everyone there is offered the move; if nobody takes it, the one who joined
+  // that side last moves after a while (their own phone, their own corner).
   const otherOf = (t) => (t === "L" ? "R" : "L");
   const stuck = !winner && Boolean(mine) && roster[mine].length >= 2 && roster[otherOf(mine)].length === 0;
   const lastIn = mine ? roster[mine].reduce((a, id) => (joined.indexOf(id) > joined.indexOf(a) ? id : a), roster[mine][0]) : null;
   useEffect(() => {
     if (!stuck || lastIn !== me) return undefined;
-    const t = setTimeout(() => switchTo(otherOf(mine), true), 6000);
+    const t = setTimeout(() => refusedMove.current || switchTo(otherOf(mine), true), 6000);
     return () => clearTimeout(t);
   }, [stuck, lastIn, mine]);
   const fewer = () => (roster.L.length === roster.R.length ? (joined.length % 2 === 0 ? "L" : "R") : roster.L.length < roster.R.length ? "L" : "R");
@@ -468,9 +468,11 @@ export default function App() {
 
   const reset = () => {
     // The next round by number, the same from every phone that presses at
-    // once; the last round's pulls go, its winner is kept.
+    // once; old pulls go by number, so a late press takes nothing of the new
+    // round. The last winners are kept.
     apply({ batch: { ops: [
-      { set: { path: "pulls", value: {} } },
+      ...Object.keys(state.pulls ?? {}).map((k) => ({ del: { path: ["pulls", k] } })),
+      ...Object.keys(winners).filter((k) => Number(k) < round - 3).map((k) => ({ del: { path: ["winners", k] } })),
       { set: { path: "round", value: round + 1 } },
     ] } }, summary({ line: every((w) => w.fresh) }));
     sound("pop");
@@ -498,11 +500,12 @@ export default function App() {
   const dropPx = size * 0.74 - 3;
 
   // The banner keeps the round as it ended — its winners and its counts —
-  // even when someone changes sides before the next one.
+  // even when someone changes sides before the next one. The counts are the
+  // claim's; this phone's own for a round won before claims kept them.
   const finale = useRef(null);
+  if (!winner) finale.current = null;
   if (winner && finale.current?.round !== round) {
-    const loser = winner === "L" ? "R" : "L";
-    finale.current = { round, faces: roster[winner].slice(0, 3), score: `${Math.round(per(winner))} : ${Math.round(per(loser))}` };
+    finale.current = { round, faces: roster[winner].slice(0, 3), score: scoreOf(winner) };
   }
 
   // A side to pull for: its colour, its name, how many pull for it now. The
@@ -569,9 +572,8 @@ export default function App() {
     </div>
   );
 
-  // A field (§ 5.76): grass in stripes, a mud pit in the middle, a dashed
-  // line for each team. The rope, its ribbon and the teams slide together as
-  // it is pulled; a pull heaves its team back.
+  // A field (§ 5.76): grass in stripes, a mud pit, a dashed line for each
+  // team. The rope, its ribbon and the teams slide together.
   return (
     <Scene theme="field" bg="linear-gradient(180deg, #1f5130 0%, #163d24 100%)">
       <Stack>
@@ -635,7 +637,7 @@ export default function App() {
                     ))}
                   </span>
                   <span style={{ fontWeight: 900, fontSize: "clamp(13px, 4.6cqmin, 20px)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{w.banner(w.T[winner])}</span>
-                  <span style={{ flex: "none", padding: "1px 7px", borderRadius: 999, background: "rgb(255 255 255 / 0.22)", fontWeight: 800, fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{finale.current.score}</span>
+                  <span style={{ flex: "none", padding: "1px 7px", borderRadius: 999, background: "rgb(255 255 255 / 0.22)", fontWeight: 800, fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{String(claimed.s ?? finale.current.score)}</span>
                 </div>
               </div>
             )}

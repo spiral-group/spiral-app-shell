@@ -197,11 +197,16 @@ export default function App() {
   const len = Number(state.len) || 0;
   const lang = LISTS[state.lang] ? state.lang : 'en';
   const tried = isObject(state.tried) ? state.tried : {};
-  const answers = isObject(state.ans) ? state.ans : {};
-  const outcomes = isObject(state.out) ? state.out : {};
   const iSet = setter === me;
 
+  // What the setter's phone writes by itself (answers, how a round ended) is in
+  // the setter's own corner: one that lost its place in the room is sent again.
+  const by = isObject(state.by) ? state.by : {};
+  const corner = (id, at) => (isObject(by[id]) && isObject(by[id][at]) ? by[id][at] : {});
   const slot = `s${round}`;
+  // `state.ans`, `state.out`: from the version before.
+  const answers = { ...state.ans, ...corner(setter, 'ans')[slot] };
+  const outcomes = Object.assign({}, state.out, ...Object.keys(by).map((id) => corner(id, 'out')));
   const seal = useSealed(slot, { latestOnly: true });
   const sealed = setter !== undefined && seal.sealed.includes(setter) && len > 0;
   const word = iSet && sealed ? seal.mine : undefined;
@@ -224,47 +229,55 @@ export default function App() {
   useChanged(round, (now, before) => { if (now < before) return; setNote(''); setOptions(threeWords(mineLanguage)); });
   useChanged(misses, (n, before) => { if (n > before) { sound('lose', 0.5); haptic('light'); } });
   useChanged(found.filter(Boolean).length, (n, before) => { if (n > before) { sound('pick'); haptic('light'); } });
-  useChanged(over ? (won ? 'won' : 'lost') : '', (now) => {
-    if (!now) return;
-    sound(now === 'won' ? 'win' : 'lose');
-    haptic(now === 'won' ? 'success' : 'warning');
-    setSettling(true);
-    setTimeout(() => setSettling(false), 1200);
-  });
-
-  const own = isObject(state.by) && isObject(state.by[me]) ? state.by[me] : {};
-  const stale = [
-    ...Object.keys(isObject(own.sealed) ? own.sealed : {}).map((k) => ['sealed', k]),
-    ...Object.keys(isObject(own.opened) ? own.opened : {}).map((k) => ['opened', k]),
-  ].filter(([, k]) => k !== slot);
+  // The last round's answers stay: a new round that is refused brings it back.
+  const stale = ['sealed', 'opened', 'ans'].flatMap((at) => Object.keys(corner(me, at)).map((k) => [at, k]))
+    .filter(([at, k]) => k !== slot && !(at === 'ans' && k === `s${round - 1}`));
+  // Once a round: refused, it can wait.
+  const cleared = useRef(0);
   useEffect(() => {
-    if (stale.length === 0) return;
+    if (stale.length === 0 || cleared.current === round) return;
+    cleared.current = round;
     apply({ batch: { ops: stale.slice(0, 40).map(([s, k]) => ({ del: { path: Spiral.mine(s, k) } })) } })?.catch?.(() => {});
   }, [round, stale.length]);
 
-  const answering = useRef('');
+  // Everyone waits for these writes: refused, or lost twice, each goes out again,
+  // later each time, since the app tells the setter of every one. Only a new letter
+  // starts the count afresh, not the end a refused last answer takes back.
+  const [, redraw] = useState(0);
+  const asking = useRef({});
+  const asked = `${round}:${Object.keys(tried).length}`;
+  if (asking.current.at !== asked) asking.current = { at: asked, ans: {}, end: {} };
+  const byItself = (one, write) => {
+    if (one.sent) return;
+    one.sent = one.busy = true;
+    const later = (e) => {
+      one.busy = false;
+      redraw((n) => n + 1);
+      if (e?.code === 'full') return;
+      one.wait = Math.min(600, one.wait * 2 || (e ? 15 : 3));
+      setTimeout(() => { one.sent = false; redraw((n) => n + 1); }, one.wait * 1000);
+    };
+    write().then(later, later);
+  };
   useEffect(() => {
     if (!iSet || word === undefined || over || pending.length === 0) return;
-    const key = `${round}:${pending.join('')}`;
-    if (answering.current === key) return;
-    answering.current = key;
-    const letter = pending[0];
-    const at = pending.length === 1 ? spots(word, letter) : null;
-    const ops = pending.map((l) => ({ set: { path: ['ans', l], value: spots(word, l) } }));
-    const said = at === null ? undefined : summary({ line: every((w2) => (at.length ? w2.hit(letter.toUpperCase()) : w2.miss(letter.toUpperCase()))) });
-    Promise.resolve(apply({ batch: { ops } }, said)).catch(() => { answering.current = ''; });
-  }, [pending.join(''), word, iSet, over]);
-
-  const closing = useRef('');
+    byItself(asking.current.ans, () => {
+      const letter = pending[0];
+      const at = pending.length === 1 ? spots(word, letter) : null;
+      const ops = pending.map((l) => ({ set: { path: Spiral.mine('ans', slot, l), value: spots(word, l) } }));
+      return apply({ batch: { ops } }, at === null ? undefined : summary({ line: every((w2) => (at.length ? w2.hit(letter.toUpperCase()) : w2.miss(letter.toUpperCase()))) }));
+    });
+  });
+  const counted = outcomes[round] !== undefined;
   useEffect(() => {
-    if (!iSet || word === undefined || !over || opened !== undefined || closing.current === `${round}`) return;
-    closing.current = `${round}`;
-    const done = async () => {
-      await seal.open();
-      await apply({ setIfAbsent: { path: ['out', String(round)], value: won ? 1 : 0 } }, summary({ line: every((w2) => (won ? w2.saved(word) : w2.melted(word))), result: Object.values(tried).filter((id) => id !== me) }));
-    };
-    done().catch(() => { closing.current = ''; });
-  }, [over, word, iSet, opened]);
+    if (!iSet || word === undefined || !over || asking.current.ans.busy || (opened !== undefined && counted)) return;
+    byItself(asking.current.end, async () => {
+      if (opened === undefined) await seal.open();
+      if (counted) return;
+      const old = Object.keys(corner(me, 'out')).filter((k) => Number(k) <= round - KEPT_ROUNDS).map((k) => ({ del: { path: Spiral.mine('out', k) } }));
+      await apply({ batch: { ops: [{ set: { path: Spiral.mine('out', String(round)), value: won ? 1 : 0 } }, ...old] } }, summary({ line: every((w2) => (won ? w2.saved(word) : w2.melted(word))), result: Object.values(tried).filter((id) => id !== me) }));
+    });
+  });
 
   const take = () => {
     if (!members) return;
@@ -297,14 +310,13 @@ export default function App() {
   const next = (line) => {
     sound('pop');
     haptic('medium');
-    const old = Object.keys(outcomes).filter((k) => Number(k) <= round - KEPT_ROUNDS).map((k) => ({ del: { path: ['out', k] } }));
     setNote('');
-    apply({ batch: { ops: [{ set: { path: 'round', value: round + 1 } }, ...['setter', 'len', 'lang', 'tried', 'ans'].map((path) => ({ del: { path } })), ...old] } }, line ? summary({ line }) : undefined)?.catch?.((e) => { if (e?.code !== 'full') setNote(w.failed); });
+    apply({ batch: { ops: [{ set: { path: 'round', value: round + 1 } }, ...['setter', 'len', 'lang', 'tried', 'ans'].map((path) => ({ del: { path } }))] } }, line ? summary({ line }) : undefined)?.catch?.((e) => { if (e?.code !== 'full') setNote(w.failed); });
   };
 
   const startOver = () => next(every((w2) => w2.dropped(first(setter))));
 
-  const tally = Object.values(outcomes);
+  const tally = Object.keys(outcomes).filter((k) => Number(k) >= round - KEPT_ROUNDS).map((k) => outcomes[k]);
   const score = tally.length ? w.score(tally.filter(Boolean).length, tally.filter((v) => !v).length) : '';
 
   const manRef = useRef(null), poolRef = useRef(null), sunRef = useRef(null), glowRef = useRef(null), dripRef = useRef(null), stageRef = useRef(null), titleRef = useRef(null);
@@ -332,8 +344,15 @@ export default function App() {
       move(keysRef.current?.querySelector(`[data-k="${k}"]`), [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }], { duration: 320, easing: EASE.inOut, fill: 'none' });
     }
   });
+  // Once a round, too.
+  const told = useRef(0);
   useChanged(over ? (won ? 'won' : 'lost') : '', (now) => {
-    if (!now) return;
+    if (!now || told.current === round) return;
+    told.current = round;
+    sound(now === 'won' ? 'win' : 'lose');
+    haptic(now === 'won' ? 'success' : 'warning');
+    setSettling(true);
+    setTimeout(() => setSettling(false), 1200);
     move(titleRef.current, [{ opacity: 0, transform: 'translateY(8px) scale(0.92)' }, { opacity: 1, transform: 'none' }], { easing: { stiffness: 460, damping: 20 } });
     if (now === 'won') {
       move(manRef.current, [{ transform: melt(misses) }, { transform: `translateY(-14%) ${melt(misses).replace(/^translateY\([^)]*\) /, '')}` }, { transform: melt(misses) }, { transform: `translateY(-5%) ${melt(misses).replace(/^translateY\([^)]*\) /, '')}` }, { transform: melt(misses) }], { duration: 900, easing: EASE.out });

@@ -7,6 +7,8 @@ const WIN = 3; // rounds to win the match
 
 const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 
+const KEEP = 10; // rounds before this match a player's moves stay in the room: see `forget`
+
 // The post's own words, in the language of whoever is looking at it. A move
 // is «in the envelope» until it is opened — the seal, in words a person uses.
 const WORDS = {
@@ -185,8 +187,13 @@ export default function App() {
   const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
-  // When the game last moved: what `FreeSeat` counts from.
+  // When the game last moved: what `FreeSeat` counts from. A new match writes
+  // it for the room; a move, in its player's own corner. Both often pick in the
+  // same moment, and one of two such writes loses its place in the room: all in
+  // its author's corner, it is sent again by itself, and nobody is told that
+  // their move didn't count.
   const stamp = { set: { path: "at", value: now ?? 0 } };
+  const myStamp = { set: { path: Spiral.mine("at"), value: now ?? 0 } };
   const seats = useSeats(["A", "B"]);
   const sound = useSound();
   const haptic = useHaptic();
@@ -202,6 +209,7 @@ export default function App() {
     const o = user && isObject(by[user]) && isObject(by[user].opened) ? by[user].opened[`r${k}`] : undefined;
     return isObject(o) && MOVES.includes(o.v) ? o.v : undefined;
   };
+  const movedAt = Math.max(...[state.at, by[seats.who.A]?.at, by[seats.who.B]?.at].map((at) => Number(at) || 0));
   const rounds = [];
   const score = { A: 0, B: 0 };
   for (let k = from; score.A < WIN && score.B < WIN; k += 1) {
@@ -216,9 +224,31 @@ export default function App() {
   const matchWinner = over ? (score.A === WIN ? "A" : "B") : null;
   const last = rounds.at(-1);
 
+  // An evening of matches must not fill the post: the room's state holds
+  // 16 KB (about sixty rounds of seals and openings) and this phone's corner
+  // 8 KB, and past either no move goes in. So this player's moves of matches
+  // long over are taken out of the room, each by its own name: nothing newer
+  // can go with them, in whatever order the room hears it. As many as go in one
+  // action with the move; the rest go with the next moves.
+  const forget = (below) => ["sealed", "opened"].flatMap((at) => {
+    const kept = isObject(by[me]) && isObject(by[me][at]) ? by[me][at] : {};
+    return Object.keys(kept).filter((key) => Number(key.slice(1)) < below).map((key) => ({ del: { path: Spiral.mine(at, key) } }));
+  }).slice(0, 48);
+  // The corner forgets them with the first move of a match. Within one it
+  // keeps every move: an opening the host turned away has to go out again.
+  // Nor while this phone's own new match is on its way: turned away, it
+  // brings the match before it back.
+  const [starting, setStarting] = useState(false);
+  const newMatch = (ops, said) => {
+    setStarting(true);
+    const settled = () => setStarting(false);
+    Promise.resolve(apply({ batch: { ops } }, said)).then(settled, settled);
+  };
+
   const players = [seats.who.A, seats.who.B];
   const other = (side) => (side === "A" ? "B" : "A");
   const sealedRound = useSealed(`r${current}`, {
+    latestOnly: rounds.length === 0 && !starting,
     // The first player's phone opens the moment the second has moved.
     openWhen: (sealed) => Boolean(seats.who.A && seats.who.B) && players.every((u) => sealed.includes(u)),
     said: () => {
@@ -250,11 +280,17 @@ export default function App() {
   const refs = useRef({});
   const stageRef = useRef(null);
   const statusRef = useRef(null);
-  // `hold`: a round being turned over — its cards still face down (`back`
-  // false) or already turned (`back` true) but not landed. `closing`: the
-  // round before going face down again as the next one starts.
+  // `hold`: the round being turned over — itself (`r`), since a state without
+  // this phone's opening, still on its way to the room, takes it from `rounds`
+  // for a while. Its cards are face down (`back` false) or turned (`back` true)
+  // but not landed; once turned (`done`) it lands as soon as the room has it.
+  // `closing`: the round before going face down as the next one starts.
   const [hold, setHold] = useState(null);
   const [closing, setClosing] = useState(null);
+  useEffect(() => { if (hold?.done && current !== hold.r.k) setHold(null); });
+  // The round this phone turned over last: once, however often the room takes
+  // its opening back and brings it again.
+  const turned = useRef("");
   // A few frames' wait, so a face swap is painted before the next half
   // turns — a timer, because a post off screen gets no frames at all.
   const frame = () => new Promise((r) => setTimeout(r, 60));
@@ -273,7 +309,10 @@ export default function App() {
     if (n <= before) return;
     const r = rounds.at(-1);
     const done = score.A === WIN || score.B === WIN;
-    setHold({ k: r.k, back: false });
+    const key = `${r.k}${r.a}${r.b}`;
+    if (turned.current === key) return;
+    turned.current = key;
+    setHold({ r, back: false });
     (async () => {
       await frame();
       const shake = [
@@ -285,8 +324,8 @@ export default function App() {
         { transform: "translateY(0) rotate(0deg)" },
       ];
       await Promise.all((mySide ? [mySide] : order).map((s) => animate(refs.current[s]?.hop, shake, { duration: 550, easing: EASE.inOut, fill: "none" })));
-      await flip(order, () => setHold({ k: r.k, back: true }));
-      setHold(null);
+      await flip(order, () => setHold({ r, back: true }));
+      setHold({ r, back: true, done: true });
       sound(!r.win ? "tick" : r.win === mySide ? "win" : mySide ? "lose" : "pop");
       if (r.win && r.win === mySide) haptic("success");
       if (r.win) {
@@ -311,16 +350,29 @@ export default function App() {
   });
 
   // What the post shows: the round being turned over is not counted yet.
-  const shownRounds = hold ? rounds.slice(0, -1) : rounds;
+  const shownRounds = hold ? rounds.filter((r) => r.k < hold.r.k) : rounds;
   const shownScore = { A: 0, B: 0 };
   for (const r of shownRounds) if (r.win) shownScore[r.win] += 1;
   const shownOver = shownScore.A === WIN || shownScore.B === WIN;
   const shownWinner = shownOver ? (shownScore.A === WIN ? "A" : "B") : null;
-  const faceUp = hold ? (hold.back ? last : null) : closing !== null ? rounds.find((r) => r.k === closing) ?? last : showLast ? last : null;
+  const faceUp = hold ? (hold.back ? hold.r : null) : closing !== null ? rounds.find((r) => r.k === closing) ?? last : showLast ? last : null;
   const landed = faceUp && !hold ? faceUp : null;
 
   const iSealed = sealedRound.sealed.includes(me);
   const theySealed = theirSide && seats.who[theirSide] ? sealedRound.sealed.includes(seats.who[theirSide]) : false;
+  // Two people starting at once both ask for the first seat, and one gets it: the
+  // other's move is sealed all the same, and final, so they are given the seat
+  // left. Refused or lost, it is asked for again, later each time.
+  const unseated = iSealed && !over && !mySide && !seats.full;
+  const seated = useRef(0);
+  useEffect(() => {
+    if (!unseated) return undefined;
+    const t = setTimeout(() => {
+      seated.current += 1;
+      seats.sit(seats.who.A ? "B" : "A").catch(() => {});
+    }, 1000 * 4 ** seated.current);
+    return () => clearTimeout(t);
+  }, [unseated, seats.who.A]);
   const canPick = !over && !iSealed && (mySide !== null || !seats.full);
 
   const pick = async (move) => {
@@ -339,23 +391,27 @@ export default function App() {
       // Whoever moves first tells the other it is their move; whoever moves
       // second tells the first to open theirs.
       const told = theyMoved ? { turn: them } : seats.ping(other(side));
-      put(stamp)?.catch?.(() => {});
+      // A write beside the move's own only when it is needed: the day `FreeSeat`
+      // counts from doesn't need every move's minute.
+      const tidying = [...(mySide && now - movedAt < 60 * 60_000 ? [] : [myStamp]), ...forget(from - KEEP)];
+      if (tidying.length) put({ batch: { ops: tidying } })?.catch?.(() => {});
       await wrote(sealedRound.seal(move, summary({ line: every((w) => w.inEnvelope), ...told })));
     } catch { /* said */ }
   };
 
   // A new match from the next round; the other player is called to it.
   const reset = () => {
-    apply({ batch: { ops: [{ set: { path: "from", value: current } }, stamp] } }, summary({ line: every((w) => w.fresh), ...(mySide ? seats.ping(other(mySide)) : {}) }));
+    newMatch([{ set: { path: "from", value: current } }, stamp], summary({ line: every((w) => w.fresh), ...(mySide ? seats.ping(other(mySide)) : {}) }));
     sound("pop");
   };
 
   // Past the round being played: a move already sealed in it stays out of
   // the next player's match.
   const cleared = [{ set: { path: "from", value: current + 1 } }];
-  const clear = () => apply({ batch: { ops: [...cleared, stamp] } });
+  // Whoever gets up takes their moves with them: nobody else can.
+  const clear = () => newMatch([...cleared, stamp, ...forget(current + 1)]);
   // The seat and the game in one action: moves are their players'.
-  const freeSeat = (seat, said) => apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
+  const freeSeat = (seat, said) => newMatch([{ del: { path: ["seats", seat] } }, ...cleared, stamp], said);
   // Whom the round waits for: a seat that has not moved, or whose phone has not
   // opened its move once both are in.
   const holding = over ? undefined : ["A", "B"].find((s) => {
@@ -404,7 +460,7 @@ export default function App() {
     const lost = landed && landed.win && landed.win !== side;
     // Face down while the round is being turned over: both have picked.
     const picked = hold ? true : Boolean(user && sealedRound.sealed.includes(user));
-    const myMove = hold ? (side === "A" ? last.a : last.b) : sealedRound.mine;
+    const myMove = hold ? (side === "A" ? hold.r.a : hold.r.b) : sealedRound.mine;
     let badge, label;
     if (mine && !picked) {
       badge = <span className={`rps-badge${canPick ? " rps-badge--nudge" : ""}`}>?</span>;
@@ -467,7 +523,7 @@ export default function App() {
         <Only in="expanded">
           <Meta>{w.history}: {rounds.length ? rounds.map((r) => `${HAND[r.a]}${HAND[r.b]}`).join("  ") : "—"}</Meta>
           {last && <Meta>{w.last(last.k - from + 1, `${first(seats.who.A)} ${HAND[last.a]}`, `${first(seats.who.B)} ${HAND[last.b]}`, last.win ? first(seats.who[last.win]) : w.draw)}</Meta>}
-          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={movedAt} onFree={freeSeat} />
           <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={rounds.length > 0 && !over} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>

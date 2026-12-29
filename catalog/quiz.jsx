@@ -152,8 +152,6 @@ export default function App() {
   const haptic = useHaptic();
 
   const by = state.by ?? {};
-  const step = QUESTIONS.findIndex((_, i) => typeof mine?.[`a${i}`] !== "number");
-  const finished = step === -1;
 
   const nameOf = (id) => members?.find((m) => m.userId === id)?.displayName ?? id.split(":")[0].replace("@", "");
   const results = Object.entries(by)
@@ -162,11 +160,14 @@ export default function App() {
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
   // The answer shows before the next question takes its place: the picked
-  // one, the right one, a word — and only then is it written (§ 5.80). The
-  // next question used to replace the answered one in the same frame, so a
-  // player never saw whether they were right, and a second tap answered the
-  // next question with the same letter.
+  // one, the right one, a word, for a second (§ 5.80). The next question used
+  // to replace the answered one in the same frame, so a player never saw
+  // whether they were right, and a second tap answered the next question with
+  // the same letter. It is written with the tap, not after that second: a post
+  // closed in between used to ask again, with the right answer already seen.
   const [shown, setShown] = useState(null);
+  const step = shown ? shown.step : QUESTIONS.findIndex((_, i) => typeof mine?.[`a${i}`] !== "number");
+  const finished = step === -1;
   // A write the host turned away (offline, say): the runtime has already put
   // it back, and the post says so until the next one.
   const [failed, setFailed] = useState(false);
@@ -182,21 +183,18 @@ export default function App() {
     sound(right ? "pick" : "tap");
     haptic(right ? "success" : "light");
     setShown({ step, idx });
+    if (step !== QUESTIONS.length - 1) {
+      wrote(setMine(`a${step}`, idx));
+      return;
+    }
+    // The last answer carries the line: one action.
+    const score = scoreOf({ ...mine, [`a${step}`]: idx });
+    const count = results.filter((r) => r.id !== Spiral.viewer).length + 1;
+    wrote(setMine(`a${step}`, idx, summary({ line: every((w) => w.line(score, QUESTIONS.length, count)) })));
   };
   useEffect(() => {
     if (!shown) return undefined;
-    const t = setTimeout(() => {
-      const { step: at, idx } = shown;
-      setShown(null);
-      if (at !== QUESTIONS.length - 1) {
-        wrote(setMine(`a${at}`, idx));
-        return;
-      }
-      // The last answer carries the line: one action.
-      const score = scoreOf({ ...mine, [`a${at}`]: idx });
-      const count = results.filter((r) => r.id !== Spiral.viewer).length + 1;
-      wrote(setMine(`a${at}`, idx, summary({ line: every((w) => w.line(score, QUESTIONS.length, count)) })));
-    }, 1000);
+    const t = setTimeout(() => setShown(null), 1000);
     return () => clearTimeout(t);
   }, [shown]);
 

@@ -23,6 +23,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["eval/layout.test.tsx"],
+    // Silent, as every browser a script starts (`scripts/silent-browser.mjs`).
+    setupFiles: ["scripts/silent-page.mjs"],
     browser: {
       enabled: true,
       provider: "playwright",

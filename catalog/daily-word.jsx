@@ -150,6 +150,26 @@ const Lantern = ({ i, shown, lit, label }) => (
   </div>
 );
 
+// A write no finger made: once for its `key`, and refused, again later each time,
+// since the app tells the reader of every refusal. In a full post, never again.
+const useByItself = (key, write) => {
+  const asked = useRef({});
+  const latest = useRef(write);
+  latest.current = write;
+  const [again, redraw] = useState(0);
+  useEffect(() => {
+    if (!key) return undefined;
+    if (asked.current.key !== key) asked.current = { key, tries: 0 };
+    const mine = asked.current;
+    if (mine.full) return undefined;
+    const t = setTimeout(() => {
+      mine.tries += 1;
+      latest.current().catch((e) => { mine.full = e?.code === "full"; redraw((n) => n + 1); });
+    }, mine.tries ? Math.min(600, 15 * 2 ** (mine.tries - 1)) * 1000 : 0);
+    return () => clearTimeout(t);
+  }, [key, again]);
+};
+
 export default function App() {
   const w = WORDS[language()] ?? WORDS.en;
   const l = LISTS[language()] ? language() : "en";
@@ -192,12 +212,12 @@ export default function App() {
   // never taken for one of yesterday's.
   const by = isObject(state.by) && isObject(state.by[me]) ? state.by[me] : {};
   const yesterday = ready && isObject(own.day) && own.day.d !== day ? own.day : null;
-  useEffect(() => {
-    if (!yesterday) return;
+  const turnPage = () => {
     const seals = Object.keys(isObject(by.sealed) ? by.sealed : {}).map((k) => ({ del: { path: Spiral.mine("sealed", k) } }));
     const page = { d: day, n: 0, end: false, ok: false, run: Number(yesterday.run) || 0, was: yesterday.ok ? yesterday.d : 0 };
-    apply({ batch: { ops: [...seals, { set: { path: Spiral.mine("day"), value: page } }] } })?.catch?.(() => {});
-  }, [day, Boolean(yesterday)]);
+    return apply({ batch: { ops: [...seals, { set: { path: Spiral.mine("day"), value: page } }] } });
+  };
+  useByItself(yesterday ? `${day}` : "", turnPage);
 
   const results = mine.map((g) => ({ g, ...compare(g, target) }));
   const lit = [...target].map((c, i) => (results.some((r) => [...r.g][i] === c) ? c : ""));
@@ -216,25 +236,32 @@ export default function App() {
 
   // One try at a time: a double tap must not seal the same slot twice.
   const busy = useRef(false);
-  const settle = async () => {
+  const alone = async (write) => {
     busy.current = true;
     try {
-      await count(mine.length, mine[mine.length - 1]);
+      await write();
       setNote("");
     } catch (e) {
       if (e?.code !== "full") setNote(w.failed);
+      throw e;
+    } finally {
+      busy.current = false;
     }
-    busy.current = false;
   };
-  useEffect(() => {
-    if (ready && !yesterday && uncounted && !busy.current) settle();
-  }, [ready, Boolean(yesterday), uncounted]);
+  const settle = () => alone(() => count(mine.length, mine[mine.length - 1]));
+  useByItself(ready && !yesterday && uncounted ? `${day}:${mine.length}` : "", async () => { if (!busy.current) await settle(); });
 
-  const tryIt = async () => {
+  const latest = useRef(null);
+  const tryIt = async (turned) => {
     const guess = plain(draft);
-    if (!ready || finished || another || yesterday || busy.current) return;
+    if (!ready || finished || another || busy.current) return;
+    // The page was refused and waits: a finger doesn't. It turns, and the try goes on.
+    if (yesterday) {
+      if (turned !== true) alone(turnPage).then(() => latest.current(true), () => {});
+      return;
+    }
     // Its slot is already sealed, and a seal is final: count that try first.
-    if (uncounted) { settle(); return; }
+    if (uncounted) { settle().catch(() => {}); return; }
     if ([...guess].length !== LETTERS || !/^\p{L}+$/u.test(guess)) { setNote(w.five); haptic("warning"); return; }
     if (mine.includes(guess)) { setNote(w.again); haptic("warning"); return; }
     const { place } = compare(guess, target);
@@ -253,6 +280,7 @@ export default function App() {
     }
     busy.current = false;
   };
+  latest.current = tryIt;
 
   const everyone = isObject(state.by) ? state.by : {};
   const board = Object.entries(everyone)

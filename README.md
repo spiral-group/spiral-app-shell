@@ -1,16 +1,10 @@
 # spiral-app-shell
 
-Trusted shell and runtime for **Spiral Interactive Posts** — Brief 0066,
-ADR-0007.
+The runtime of the interactive posts in [Spiral](https://spiral.md), a messenger for iPhone and Android. An interactive post is a small app inside a message: a game, a poll, a tool for the whole chat.
 
-An Interactive Post is a message whose content is a vibe-coded React
-mini-app. The generated code is untrusted. This repository is everything that
-stands between it and the device: the trusted document that owns the native
-bridge, the sandboxed frame the app runs in, and the runtime (React, the SDK,
-the UI Kit, the transpiler) that ships in the client release rather than in
-every artifact.
+A post's code is not trusted, whoever wrote it. This repository is what stands between it and the phone: the trusted page that talks to the app, the closed frame the post runs in without internet access of its own, and the libraries a post is built with. The posts of Spiral's catalogue are in `catalog/`.
 
-Our own code, not a fork.
+[Spiral for iPhone](https://github.com/spiral-group/ios) and [Spiral for Android](https://github.com/spiral-group/android) both build it in. It is Spiral's own code, not a fork, under AGPL-3.0-or-later. Questions, source requests and security reports: support@spiral.md.
 
 ## Layout
 
@@ -32,9 +26,9 @@ src/web-player/      the web player ("Try it"): a catalogue
                      second player
 src/conformance/     the SDK conformance harness
 src/lab/, src/motion/  the device lab pages (layout, scenes)
-src/probe/, src/counter/  the Brief 0066 spike's hostile artifact and the
-                     step 5.1 counter — never shipped
-catalog/             the 47 catalogue templates (`*.jsx`) + `index.json`
+src/probe/, src/counter/  a hostile artifact that attacks the frame and a
+                     plain counter — never shipped
+catalog/             the 51 catalogue templates (`*.jsx`) + `index.json`
 scripts/             catalog-pack (→ ../matrix-agent-platform/deploy/config/catalog),
                      check-capabilities, ruler, tokens
 src/shell/host-channel.ts  a host drives the shell by DOM events (Android has no
@@ -57,7 +51,7 @@ android/             what Android's host reads besides `ios/Sources/dist`: the
 | `pnpm lint:types` | `tsc --noEmit` |
 | `pnpm verify:layout` | the WebKit layout ruler over the corpus (108 cases) |
 | `pnpm verify:host` | the page-world guards in `android/assets/spiral-shell/host/guards`, run in headless Chromium (Blink, Android's engine) |
-| `pnpm verify:play` | build (with the ruler, `SPIRAL_RULER=1`), pack, and play every catalogue item through in a simulated room: each person a WebKit page with the real shell and frame, one table per item |
+| `pnpm verify:play` | the whole catalogue, for a change to the kit, the runtime or the pack, or before a shell release: build (with the ruler, `SPIRAL_RULER=1`), pack, and play every catalogue item through in a simulated room: each person a WebKit page with the real shell and frame, one table per item |
 | `pnpm catalog:pack` | measure every template in three languages, at the default and the largest text size, compile it, draw its card's still, and pack the catalogue into the platform's `deploy/config/catalog` |
 | `pnpm build:web-player` | the web player: the shipped shell and runtime (`ios/Sources/dist`) and the packed catalogue, into `../spiral-site/public/play`, which the landing serves at `/play/` |
 | `pnpm web-player:serve` | serve a built player the way Caddy does, for a look in a browser |
@@ -190,11 +184,11 @@ host sends both too:
   re-bases on both: a read's answer is never something heard, so a first read
   that comes back newer than the opening state does not play the difference.
 - **`full` for a write past the bound.** A post holds as many actions as
-  every reader keeps, 2,000 (I2). A write on a post at that bound, or on one
+  every reader keeps, 2,000. A write on a post at that bound, or on one
   cut there, is refused with the code `full`, not `rejected` — the one
   refusal a post must tell its reader about. A post that was cut stays `full`
   even after a redaction takes it below 2,000: a new action would be the
-  newest, and every reader that holds them all cuts it (W9 § 6.8). On the
+  newest, and every reader that holds them all cuts it. On the
   wire the host answers the `state.shared.write` with
   `{ "ok": false, "code": "full", "message": "…" }`; the message is for logs. The runtime says it, one rule
   for every post: it takes the move back, as for any refusal, and shows one
@@ -267,16 +261,6 @@ storage error defeats the whole design.
 rewrites `react` to `/runtime/v1/react.js` at load time. That is why
 `vite.artifact.config.ts` marks React external — an artifact that carries its
 own copy breaks the one-React-per-runtime rule and skips the rewrite path.
-
-## Status
-
-Brief 0066 v1, merged (2026-10-01; this repo's `main`). The runtime spike
-ran on a physical iPhone on 2026-09-14 and every attack was `blocked` — the
-evidence is `~/Projects/docs/walkthroughs/0066-runtime-spike.md`; the design
-and every step since are in `~/Projects/docs/DESIGNS/spiral-app-runtime.md`
-(§ 5.85 is the pre-merge audit). The runtime is `1` / `1.1`; every catalogue
-template is `1.1`. Gates at the merge: 380 tests, types, layout 108/108,
-catalogue 25/25 in three languages.
 
 ## Licence
 

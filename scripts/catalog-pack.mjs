@@ -56,6 +56,7 @@ what the catalogue says about a template besides its name (question 412,
 `catalog-facts.mjs`). They are checked before anything is packed.
 
   node --experimental-strip-types scripts/catalog-pack.mjs [--out <dir>]
+  node --experimental-strip-types scripts/catalog-pack.mjs --out <dir> <id>…   # only these, for a test run
 */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -79,6 +80,16 @@ const outFlag = args.indexOf("--out");
 const out = outFlag === -1 ? resolve(root, "../matrix-agent-platform/deploy/config/catalog") : resolve(args[outFlag + 1]);
 
 const index = JSON.parse(readFileSync(join(root, "catalog/index.json"), "utf8"));
+// A few templates by name, into a folder of their own: a catalogue with the
+// rest missing must never land where the real one ships from.
+const only = args.filter((arg, i) => !arg.startsWith("--") && (outFlag === -1 || i !== outFlag + 1));
+if (only.length) {
+  const unknown = only.filter((id) => !index.items.some((item) => item.id === id));
+  if (outFlag === -1 || unknown.length) {
+    console.error(unknown.length ? `not in catalog/index.json: ${unknown.join(", ")}` : "packing templates by name needs --out <dir>");
+    process.exit(2);
+  }
+}
 // Who a template is for, how it plays, and what is new: closed values the app
 // phrases itself. Refused here, before the ruler opens or a file is written.
 const wrongFacts = checkFacts(index);
@@ -137,6 +148,7 @@ const capabilitiesFor = (source) =>
   V1_CAPABILITIES.filter((c) => importsName(source, "useSealed") || !SEALED_CAPABILITIES.includes(c));
 
 for (const item of index.items) {
+  if (only.length && !only.includes(item.id)) continue;
   const source = readFileSync(join(root, "catalog", item.source), "utf8");
   const refused = checkSource(source);
   // In every language the app ships: a template's own words follow its

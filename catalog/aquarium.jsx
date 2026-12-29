@@ -189,10 +189,9 @@ const hash = (s) => {
   return (h >>> 0) / 4294967296;
 };
 
-// `animate`, keeping the last frame by hand. WebKit's `commitStyles` wrote the
-// FIRST frame back for some delays (a 900 ms spring delayed 180 or 240 ms,
-// measured 2026-11-13), and a tile stayed edge-on; so the motion holds its end
-// and this writes it to the element, then lets the finished motion go.
+// `animate`, keeping the last frame by hand: WebKit's `commitStyles` wrote the
+// FIRST frame back for some delays, so this writes the end to the element and
+// lets the finished motion go.
 const move = (el, frames, options = {}) => {
   if (!el) return Promise.resolve();
   const last = { ...frames[frames.length - 1] };
@@ -213,9 +212,8 @@ const move = (el, frames, options = {}) => {
 
 // ---- feeding time -----------------------------------------------------------
 // A feed is planned from the feed itself: its time seeds every random number,
-// and every phone works out the same pinch of flakes, the same paths and the
-// same bites, then plays them on the room's clock. Positions are in the
-// tank's own units (cqw across, cqh down); nothing is decided by a frame loop.
+// so every phone works out the same flakes, paths and bites, and plays them on
+// the room's clock. Positions are in the tank's units (cqw across, cqh down).
 const FEED_SPAN = 15; // seconds from the feed until the last flake has faded
 const LAP_X = [3, 80]; // a lane's swim, as the CSS keyframes have it
 const rng = (seed) => {
@@ -333,7 +331,6 @@ const makeFeed = ({ seed, fish, sandY, fishW, fishH, at0 }) => {
     free.path.push({ t: burst, x: free.x + (to.x - free.x) * 0.72, y: free.y + (to.y - free.y) * 0.72, face, ease: EASE.out });
     free.path.push({ t: tA, x: to.x, y: to.y, face, ease: EASE.out });
     fl.eaten = tA;
-    free.goal = { x: p.x, y: p.y, t: tA };
     free.bites.push(tA);
     bites.push({ t: tA, x: p.x, y: p.y });
     free.x = to.x; free.y = to.y; free.face = face;
@@ -430,7 +427,6 @@ const CSS = `
 @keyframes aq-swish { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
 @keyframes aq-rise { from { transform: translateY(0); opacity: 0.85; } to { transform: translateY(-100%); opacity: 0; } }
 @keyframes aq-wobble { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
-@keyframes aq-fall { from { transform: translateY(-4%); opacity: 1; } to { transform: translateY(100%); opacity: 0.2; } }
 @keyframes aq-sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 @keyframes aq-light { from { transform: translateX(-30%) skewX(-12deg); } to { transform: translateX(30%) skewX(-12deg); } }
 .aq { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(5px, 2cqi, 10px); height: 100%; }
@@ -450,7 +446,6 @@ const CSS = `
 .aq .s-button:focus:not(:focus-visible) { outline: none; }
 .aq-bob { width: 100%; height: 100%; animation: aq-bob 3.2s ease-in-out var(--delay) infinite; }
 .aq-tail { transform-origin: 15px 20px; transform-box: view-box; animation: aq-swish 0.7s ease-in-out infinite; }
-.aq-fin { transform-origin: 33px 28px; transform-box: view-box; animation: aq-swish 1.1s ease-in-out infinite; }
 .aq-hungry .aq-tail { animation-duration: 1.6s; }
 .aq-col { position: absolute; top: 0; bottom: 0; width: 12px; animation: aq-rise var(--d) linear var(--delay) infinite; }
 .aq-bubble { position: absolute; bottom: 0; border-radius: 50%; border: 1.5px solid rgb(255 255 255 / 0.75); background: rgb(255 255 255 / 0.15); animation: aq-wobble 1.4s ease-in-out infinite; }
@@ -469,7 +464,7 @@ const CSS = `
 .aq-btns { display: flex; gap: 6px; flex: none; }
 .aq .s-button--primary { background: #fcd34d; color: #164e63; font-weight: 800; }
 .aq-whose { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-@media (prefers-reduced-motion: reduce) { .aq-lane, .aq-face, .aq-bob, .aq-col, .aq-bubble, .aq-weed, .aq-tail, .aq-fin, .aq-rays { animation: none; } .aq-depth { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .aq-lane, .aq-face, .aq-bob, .aq-col, .aq-bubble, .aq-weed, .aq-tail, .aq-rays { animation: none; } .aq-depth { transition: none; } }
 `;
 
 export default function App() {
@@ -551,25 +546,23 @@ export default function App() {
   const status = `${owned.length ? w.fish(owned.length) : w.empty}${owned.length ? ` · ${minutes === null ? w.never : w.fed(w.ago(minutes))}` : ""}`;
 
   // ---- the school -------------------------------------------------------------
-  // Everything about a fish comes from its owner's id and the room's clock, so
-  // every phone draws the same fish in the same place at the same moment:
-  // its look, its lane (the water shared out by how many there are), its
-  // speed and where along its lap it is.
+  // Everything about a fish comes from its owner's id and the room's clock: its
+  // look, its lane (the water shared out by how many there are), its speed and
+  // where it is, the same on every phone.
   const school = [...fish].sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || (a.id < b.id ? -1 : 1));
   const look = looks(school);
   const order = [...school].sort((a, b) => hash(`${a.id}#lane`) - hash(`${b.id}#lane`));
   const n = order.length;
-  const laneOf = (id) => {
-    const i = order.findIndex((f) => f.id === id);
-    // The water from just under the surface (room for a name tag above the
-    // top fish) to just over the sand, shared out evenly: up to three fish a
-    // lane is a fish and its tag tall, so a tag never lies over a neighbour.
-    // More fish get smaller and a little jitter instead.
+  const topOf = (id, list = order) => {
+    const n = list.length;
+    const i = list.findIndex((f) => f.id === id);
+    // The water from under the surface (room for the top fish's name tag) to
+    // over the sand, shared out evenly: up to three fish, no tag lies over a
+    // neighbour. More get smaller and a little jitter instead.
     const lo = 9, hi = 62;
     const even = n === 1 ? 30 : lo + (i / (n - 1)) * (hi - lo);
     const jitter = n <= 4 ? 0 : (hash(`${id}#j`) - 0.5) * Math.min(6, 30 / n);
-    const top = Math.min(hi + 2, even + jitter + (hungry ? 6 : 0));
-    return { i, top, feed: 10 + (i / Math.max(1, n)) * 34 };
+    return Math.min(hi + 2, even + jitter + (hungry ? 6 : 0));
   };
   const lapOf = (id) => 16000 + Math.round(hash(`${id}#lap`) * 14000);
   // The room's clock, read where a lap starts: `now` is the host's time when
@@ -617,9 +610,8 @@ export default function App() {
   });
 
   // Feeding time, the same on every phone: planned from the feed's own time,
-  // played on the room's clock. A phone that opens the post during it joins in
-  // where the others are; a person who asked for less motion sees the fish
-  // stay on their lanes.
+  // played on the room's clock. A phone opened during it joins in where the
+  // others are; with less motion asked for, the fish stay on their lanes.
   const realFeed = Number(state.fedAt) || 0;
   const [meal, setMeal] = useState(null);
   const feedRef = useRef(null);
@@ -637,21 +629,27 @@ export default function App() {
     const fishW = drop ? (drop.width / tank.width) * 100 : 16;
     const fishH = drop ? ((drop.width * 5) / 8 / tank.height) * 100 : 14;
     const sandY = floor ? ((floor.top + floor.height * 0.5 - tank.top) / tank.height) * 100 - 1 : 84;
+    // For the fish the food was thrown to: the same ones on a phone that
+    // opens the post when more have come.
+    const here = order.filter((f) => f.at <= realFeed);
     const plan = makeFeed({
       seed: hash(`feed#${realFeed}`),
-      fish: school.map((f) => ({ id: f.id, owner: f.owner, lap: lapOf(f.id), phase: hash(`${f.id}#phase`), top: laneOf(f.id).top })),
+      fish: here.map((f) => ({ id: f.id, at: f.at, lap: lapOf(f.id), phase: hash(`${f.id}#phase`), top: topOf(f.id, here) })),
       sandY, fishW, fishH, at0: realFeed,
     });
     setMeal({ key: realFeed, plan, fish: elapsed < plan.back });
     const home = setTimeout(() => setMeal((f) => (f?.key === realFeed ? { ...f, fish: false } : f)), Math.max(0, (plan.back - elapsed) * 1000));
     const gone = setTimeout(() => setMeal((f) => (f?.key === realFeed ? null : f)), Math.max(0, (FEED_SPAN - elapsed) * 1000));
     return () => { clearTimeout(home); clearTimeout(gone); };
-  }, [realFeed, now !== undefined, school.length]);
+  }, [realFeed, now !== undefined]);
+  // A meal is for the fish it was planned for. One that came since swims on
+  // its lane; one that is gone, or gone and come again, is not drawn eating.
+  const eats = (f) => (meal?.fish ? meal.plan.runs.find((u) => u.f.id === f.id && u.f.at === f.at) : undefined);
   useLayoutEffect(() => {
     if (!meal) return undefined;
     const t0 = hostNow();
     return playFeed(feedRef.current, meal.plan, t0 === undefined ? 0 : (t0 - meal.key) / 1000);
-  }, [meal?.key]);
+  }, [meal?.key, school.filter(eats).map((f) => f.id).join()]);
 
   // A tapped button keeps no ring: focus shows for the keyboard only.
   const letGo = (e) => { if (e.pointerType) e.target.closest?.("button")?.blur(); };
@@ -681,13 +679,13 @@ export default function App() {
           ))}
           <div className="aq-ring" aria-hidden="true" />
           {sync.current && school.map((f) => {
-            const lane = laneOf(f.id);
+            const eating = eats(f);
             const mine = f.owner === me;
             const named = mine || peek === f.id;
             const name = f.owner ? nameOf(f.owner).split(" ")[0] : "";
             return (
-              <div key={f.id} data-fish={f.id} className={`aq-lane${meal?.fish ? " aq-away" : ""}`} style={{ "--d": `${lapOf(f.id) / 1000}s`, "--delay": `${delayOf(f.id)}s`, zIndex: mine ? 3 : 2 }}>
-                <div className="aq-depth" style={{ transform: `translateY(${lane.top}cqh)`, transitionDelay: `${hash(`${f.id}#d`) * 0.4}s` }}>
+              <div key={f.id} data-fish={f.id} className={`aq-lane${eating ? " aq-away" : ""}`} style={{ "--d": `${lapOf(f.id) / 1000}s`, "--delay": `${delayOf(f.id)}s`, zIndex: mine ? 3 : 2 }}>
+                <div className="aq-depth" style={{ transform: `translateY(${eating ? eating.f.top : topOf(f.id)}cqh)`, transitionDelay: `${hash(`${f.id}#d`) * 0.4}s` }}>
                   <div className={`aq-drop${mine ? " aq-mine" : ""}`} style={{ "--k": scale }} onClick={() => show(f.id)} role={f.owner ? "img" : undefined} aria-label={f.owner ? nameOf(f.owner) : undefined}>
                     {named && name && <span className="aq-tag">{name}</span>}
                     <div className="aq-face">
@@ -703,10 +701,10 @@ export default function App() {
               {[0, 1, 2].map((i) => <i key={i} className="aq-ripple" style={{ left: `${meal.plan.x0}%` }} />)}
               {meal.plan.flakes.map((fl) => <i key={`${meal.key}-${fl.j}`} data-flake={fl.j} className="aq-fl" style={{ background: fl.color }} />)}
               {meal.plan.bites.map((b, i) => <i key={`${meal.key}-b${i}`} data-bite={i} className="aq-bub" />)}
-              {meal.fish && meal.plan.runs.map((u) => (
-                <div key={`${meal.key}-${u.f.id}`} data-feeder={u.f.id} className={`aq-feeder${u.f.owner === me ? " aq-mine" : ""}`} style={{ "--k": scale }}>
-                  {u.f.owner === me && <span className="aq-tag">{nameOf(me).split(" ")[0]}</span>}
-                  <div className="aq-pose"><Fish look={look[u.f.id]} /></div>
+              {school.filter(eats).map((f) => (
+                <div key={`${meal.key}-${f.id}`} data-feeder={f.id} className={`aq-feeder${f.owner === me ? " aq-mine" : ""}`} style={{ "--k": scale }}>
+                  {f.owner === me && <span className="aq-tag">{nameOf(me).split(" ")[0]}</span>}
+                  <div className="aq-pose"><Fish look={look[f.id]} /></div>
                 </div>
               ))}
             </div>

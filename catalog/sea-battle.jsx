@@ -7,6 +7,7 @@ const N = 8;
 const FLEET = [3, 2, 2, 1, 1];
 const CELLS = FLEET.reduce((a, b) => a + b, 0);
 
+const TAKES = 48; // entries of games over that one move takes out: see `forget`
 const IDLE_MS = 24 * 60 * 60_000; // a day without a move: see FreeSeat
 
 // The post's own words, in the language of whoever is looking at it.
@@ -246,8 +247,13 @@ export default function App() {
   const apply = (op, said) => wrote(put(op, said));
   const members = useRoomMembers();
   const now = useNow(60_000);
-  // When the game last moved: what `FreeSeat` counts from.
+  // When the game last moved: what `FreeSeat` counts from. A shot and a new
+  // game write it for the room; a fleet and an answer, in their player's own
+  // corner. A write that is all in its author's corner means the same whenever
+  // it lands: one that lost its place in the room is sent again by itself, and
+  // nobody is told that their move didn't count.
   const stamp = { set: { path: "at", value: now ?? 0 } };
+  const myStamp = { set: { path: Spiral.mine("at"), value: now ?? 0 } };
   const seats = useSeats(["A", "B"]);
   const sound = useSound();
   const haptic = useHaptic();
@@ -261,6 +267,7 @@ export default function App() {
   const them = mySide ? seats.who[other(mySide)] : undefined;
   const by = isObject(state.by) ? state.by : {};
   const answersOf = (user) => (user && isObject(by[user]) && isObject(by[user].answers) ? by[user].answers : {});
+  const movedAt = Math.max(...[state.at, ...["A", "B"].map((side) => by[seats.who[side]]?.at)].map((at) => Number(at) || 0));
   // This game's shots by the two players, in the room's order.
   const shots = (Array.isArray(state.shots) ? state.shots : [])
     .filter((s) => isObject(s) && s.g === game && Number.isInteger(s.c) && sideOf(s.by) !== null);
@@ -269,17 +276,48 @@ export default function App() {
   const answerTo = (s) => answersOf(defenderOf(s))[s.id];
 
   // Both fleets are sealed at the start and opened at the end; in between
-  // each phone answers the shots at it from its own.
-  const [over, setOver] = useState(false);
-  const fleet = useSealed(`fleet${game}`, { openWhen: () => over });
+  // each phone answers the shots at it from its own. `over`: the game that is,
+  // by number, so a fleet sealed for the next one is not opened with it.
+  const [over, setOver] = useState(0);
+  // This phone keeps the fleet of the game being played, and no older one:
+  // its corner holds 8 KB. Not while its own new game is on its way: turned
+  // away, it brings the game before it back.
+  const [starting, setStarting] = useState(false);
+  const newGame = (ops, said) => {
+    setStarting(true);
+    const settled = () => setStarting(false);
+    Promise.resolve(apply({ batch: { ops } }, said)).then(settled, settled);
+  };
+  const fleet = useSealed(`fleet${game}`, { openWhen: () => over === game, latestOnly: !starting });
   const mine = isFleet(fleet.mine) ? fleet.mine : undefined;
   const battle = Boolean(seats.who.A && seats.who.B) && fleet.sealed.includes(seats.who.A) && fleet.sealed.includes(seats.who.B);
+
+  // What games already over left in the room, out of it: the room's state
+  // holds 16 KB, two or three games of shots, and past it no fleet and no
+  // shot goes in. The shots are anyone's to take out; the answers and the
+  // fleets are their player's. Each goes by its own name, so nothing of a
+  // game being played can go with them, in whatever order the room hears it.
+  // The game before goes only with the first shot of this one: a new game
+  // that was turned away, or lost its place in the room, brings it back.
+  // As many as go in one action beside the move, this player's own first, and
+  // the rest with the next moves: past 64 operations the SDK sends a move in
+  // parts, and a shot in two parts collided with the answer to it. A fleet takes
+  // out its player's own alone: the shots are shared (see `stamp`).
+  const forget = (before, others = true) => {
+    const all = (Array.isArray(state.shots) ? state.shots : []).filter((s) => isObject(s) && typeof s.id === "string");
+    const mineOf = (at) => Object.keys(isObject(by[me]) && isObject(by[me][at]) ? by[me][at] : {});
+    return [
+      ...mineOf("answers").filter((id) => !all.some((s) => s.id === id && s.g >= before)).map((id) => ({ del: { path: Spiral.mine("answers", id) } })),
+      ...["sealed", "opened"].flatMap((at) => mineOf(at).filter((key) => Number(key.slice(5)) < before).map((key) => ({ del: { path: Spiral.mine(at, key) } }))),
+      ...(others ? all : []).filter((s) => Number(s.g) < before).map((s) => ({ listRemove: { path: "shots", id: s.id } })),
+    ].slice(0, TAKES);
+  };
 
   // The score, from the answers each side gave the other.
   const hitsOn = (defender, shooter) => shotsBy(shooter).filter((s) => ["hit", "sunk"].includes(answersOf(defender)[s.id])).length;
   const hitsA = hitsOn(seats.who.B, seats.who.A), hitsB = hitsOn(seats.who.A, seats.who.B);
   const winner = hitsA === CELLS ? "A" : hitsB === CELLS ? "B" : null;
-  useEffect(() => setOver(winner !== null), [winner]);
+  useEffect(() => setOver(winner ? game : 0), [winner, game]);
 
   // CLASSIC RULES: a hit or a sunk ship keeps the turn, a miss passes it —
   // and a shot waiting for its answer holds everyone, since only the
@@ -295,12 +333,15 @@ export default function App() {
   const myAnswers = answersOf(me);
   const atMe = them ? shotsBy(them) : [];
   const unanswered = atMe.filter((s) => myAnswers[s.id] === undefined);
-  const answering = useRef("");
+  const answering = useRef({});
+  const [, redraw] = useState(0);
   useEffect(() => {
     if (!battle || !mine || unanswered.length === 0) return;
     const waiting = unanswered.map((s) => s.id).join();
-    if (answering.current === waiting) return;
-    answering.current = waiting;
+    if (answering.current.waiting !== waiting) answering.current = { waiting, tries: 0 };
+    const asked = answering.current;
+    if (asked.sent) return;
+    asked.sent = true;
     const results = answersFor(mine, atMe);
     const ops = atMe.map((s, i) => [s, results[i]]).filter(([s]) => myAnswers[s.id] === undefined)
       .map(([s, r]) => ({ set: { path: Spiral.mine("answers", s.id), value: r } }));
@@ -309,9 +350,17 @@ export default function App() {
     const beaten = results.filter((r) => r !== "miss").length === CELLS;
     const line = every((w) => (beaten ? w.wins(first(them)) : w.shot(first(them), cellIn(w, latest.c), w.result[result])));
     const told = beaten ? { result: them } : result !== "miss" ? { turn: them } : {};
-    // The phone's own answer, not a move: a refusal is tried again, quietly.
-    put({ batch: { ops: [...ops, stamp] } }, summary({ line, ...told }))
-      .catch(() => { answering.current = ""; });
+    // The phone's own answer, not a move, and the whole battle waits for it: a
+    // refused one, or one the room lost twice, goes out again. The app says
+    // each refusal to someone who did nothing, so each waits longer.
+    const later = (e) => {
+      if (e?.code === "full") return;
+      const seconds = Math.min(600, (e ? 15 : 3) * 2 ** asked.tries);
+      asked.tries += 1;
+      setTimeout(() => { asked.sent = false; redraw((n) => n + 1); }, seconds * 1000);
+    };
+    put({ batch: { ops: [...ops, myStamp] } }, summary({ line, ...told })).then(later, later);
+    if (asked.tries > 0) return;
     sound(result === "miss" ? "tick" : "lose");
     if (result !== "miss") haptic("warning");
   });
@@ -323,7 +372,12 @@ export default function App() {
   const [hold, setHold] = useState(null);
   const answered = lastShot && lastAnswer !== undefined ? `${lastShot.id}:${lastAnswer}` : "";
   useChanged(answered, (now) => {
-    if (!now || !lastShot || !mySide) return;
+    if (!now || !lastShot) return;
+    // Someone watching sees it land too, on the waters it was fired at.
+    if (!mySide) {
+      setHold({ side: sideOf(lastShot.by), id: lastShot.id });
+      return;
+    }
     const mineShot = lastShot.by === me;
     setHold({ view: mineShot ? "theirs" : "mine", id: lastShot.id });
     if (mineShot) {
@@ -368,6 +422,19 @@ export default function App() {
   // The fleet on the stocks: dealt on this phone, dealt again on «shuffle».
   const [draft, setDraft] = useState(place);
   const sealedHere = fleet.sealed.includes(me);
+  // Two people starting at once both ask for the first seat, and one gets it: the
+  // other's fleet is sealed all the same, and final, so they are given the seat
+  // left. Refused or lost, it is asked for again, later each time.
+  const unseated = sealedHere && !mySide && !seats.full;
+  const seated = useRef(0);
+  useEffect(() => {
+    if (!unseated) return undefined;
+    const t = setTimeout(() => {
+      seated.current += 1;
+      seats.sit(seats.who.A ? "B" : "A").catch(() => {});
+    }, 1000 * 4 ** seated.current);
+    return () => clearTimeout(t);
+  }, [unseated, seats.who.A]);
   // Shuffled: the new fleet rises out of the water, a ship at a time.
   const shuffle = () => {
     const next = place();
@@ -381,6 +448,9 @@ export default function App() {
   const setup = !sealedHere && (mySide !== null || !seats.full) && !winner;
 
   const launch = async () => {
+    // A write beside the fleet's own only when it is needed: the day `FreeSeat`
+    // counts from doesn't need every move's minute.
+    const tidying = [...(mySide && now - movedAt < 60 * 60_000 ? [] : [myStamp]), ...forget(game - 1, false)];
     haptic("medium");
     sound("pop");
     let side = mySide;
@@ -390,7 +460,7 @@ export default function App() {
         side = !seats.who.A ? "A" : "B";
         await wrote(seats.sit(side));
       }
-      put(stamp)?.catch?.(() => {});
+      if (tidying.length) put({ batch: { ops: tidying } })?.catch?.(() => {});
       await wrote(fleet.seal(draft, summary({ line: every((w) => w.onStation), ...seats.ping(other(side)) })));
     } catch { /* said */ }
   };
@@ -398,7 +468,7 @@ export default function App() {
   const fire = (c) => {
     if (!battle || winner || !mySide || turn !== mySide || !them) return;
     if (shotsBy(me).some((s) => s.c === c)) return;
-    apply({ batch: { ops: [{ listAppend: { path: "shots", item: { id: Math.random().toString(36).slice(2, 8), g: game, by: me, c } } }, stamp] } },
+    apply({ batch: { ops: [{ listAppend: { path: "shots", item: { id: Math.random().toString(36).slice(2, 8), g: game, by: me, c } } }, stamp, ...forget(game)] } },
       summary({ line: every((w) => w.fire(cellIn(w, c))), turn: them }));
     setHold(null);
     sound("tap");
@@ -410,18 +480,19 @@ export default function App() {
     // By number, not `incr`: the first game is 1 with nothing stored, and
     // adding 1 to nothing left the finished game on the board. Two people
     // pressing at once land on the same game.
-    apply({ batch: { ops: [...cleared, stamp] } }, summary({ line: every((w) => w.fresh) }));
+    newGame([...cleared, stamp], summary({ line: every((w) => w.fresh) }));
     setDraft(place());
     sound("pop");
   };
 
+  // Whoever gets up takes their game with them: nobody else can.
   const clear = () => {
-    apply({ batch: { ops: [...cleared, stamp] } });
+    newGame([...cleared, stamp, ...forget(game + 1)]);
     setDraft(place());
   };
   // The seat and the game in one action: moves are their players'.
   const freeSeat = (seat, said) => {
-    apply({ batch: { ops: [{ del: { path: ["seats", seat] } }, ...cleared, stamp] } }, said);
+    newGame([{ del: { path: ["seats", seat] } }, ...cleared, stamp, ...forget(game + 1)], said);
     setDraft(place());
   };
   // Whom the battle waits for: a fleet not yet out, a phone that has not
@@ -444,15 +515,16 @@ export default function App() {
   // Whose waters are on the board. A player sees the enemy's on their turn,
   // while their own shot waits for its answer and while its result is held;
   // their own while the other fires. Anyone else watches the waters being
-  // fired at.
+  // fired at, the last shot's until its result has been seen.
   const firingSide = pending ? sideOf(pending.by) : turn ?? "A";
+  const watchedSide = hold?.side && hold.id === lastShot?.id ? hold.side : firingSide;
   const viewing = !mySide ? null
     : winner ? "theirs"
     : hold ? hold.view
     : pending ? (pending.by === me ? "theirs" : "mine")
     : turn === mySide ? "theirs" : "mine";
-  const target = mySide ? (viewing === "mine" ? me : them) : seats.who[other(firingSide)];
-  const attacker = mySide ? (viewing === "mine" ? them : me) : seats.who[firingSide];
+  const target = mySide ? (viewing === "mine" ? me : them) : seats.who[other(watchedSide)];
+  const attacker = mySide ? (viewing === "mine" ? them : me) : seats.who[watchedSide];
   const showingMine = battle && mySide !== null && target === me;
 
   const waters = (defender, shooter, withShips) => {
@@ -587,7 +659,7 @@ export default function App() {
         )}
         <Only in="expanded">
           <Meta>{seats.who.A ? first(seats.who.A) : "—"} {hitsA}/{CELLS} · {seats.who.B ? first(seats.who.B) : "—"} {hitsB}/{CELLS}</Meta>
-          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={Number(state.at) || 0} onFree={freeSeat} />
+          <FreeSeat w={w} seats={seats} members={members} seat={holding} now={now} at={movedAt} onFree={freeSeat} />
           <SeatTools w={w} seats={seats} members={members} free={!seats.who.A ? "A" : !seats.who.B ? "B" : undefined} live={battle && !winner} onLeave={clear} wrote={wrote} />
         </Only>
       </Stack>

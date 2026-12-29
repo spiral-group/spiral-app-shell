@@ -16,9 +16,9 @@ const OPTIONS = [
 
 // The post's own words, in the language of whoever is looking at it.
 const WORDS = {
-  uk: { votes: (n) => `Голосів: ${n}`, none: "Ще ніхто не голосував", tap: "Торкніться варіанта", change: "голос можна змінити", failed: "Не вдалося записати — спробуйте ще раз", line: (label, n) => `за ${label} · голосів: ${n}` },
-  ru: { votes: (n) => `Голосов: ${n}`, none: "Пока никто не голосовал", tap: "Коснитесь варианта", change: "голос можно изменить", failed: "Не удалось записать — попробуйте ещё раз", line: (label, n) => `за ${label} · голосов: ${n}` },
-  en: { votes: (n) => `Votes: ${n}`, none: "No votes yet", tap: "Tap an option", change: "you can change your vote", failed: "Couldn't save that — try again", line: (label, n) => `voted for ${label} · votes: ${n}` },
+  uk: { votes: (n) => `Голосів: ${n}`, none: "Ще ніхто не голосував", tap: "Торкніться варіанта", change: "голос можна змінити", failed: "Не вдалося записати — спробуйте ще раз", line: (n) => `голосів: ${n}` },
+  ru: { votes: (n) => `Голосов: ${n}`, none: "Пока никто не голосовал", tap: "Коснитесь варианта", change: "голос можно изменить", failed: "Не удалось записать — попробуйте ещё раз", line: (n) => `голосов: ${n}` },
+  en: { votes: (n) => `Votes: ${n}`, none: "No votes yet", tap: "Tap an option", change: "you can change your vote", failed: "Couldn't save that — try again", line: (n) => `votes: ${n}` },
 };
 
 // The viewer's language — or, from a runtime older than the host saying it,
@@ -123,12 +123,13 @@ export default function App() {
 
   const pick = (id) => {
     if (mine?.vote === id) return;
-    const label = OPTIONS.find((o) => o.id === id)?.label;
     const next = total + (mine?.vote ? 0 : 1);
     sound("pop");
     haptic("light");
     setFailed(false);
-    Promise.resolve(setMine("vote", id, summary({ line: every((w, l) => w.line(said(label, l), next)) }))).catch((e) => {
+    // The count alone: the chat shows this line after the voter's name, also to
+    // those who have not voted, and which option it was is theirs to see after.
+    Promise.resolve(setMine("vote", id, summary({ line: every((w) => w.line(next)) }))).catch((e) => {
       // A full post: the runtime says so itself.
       if (e?.code !== "full") setFailed(true);
     });
@@ -174,11 +175,11 @@ export default function App() {
                       </span>
                     )}
                     <span className="pl-pc" style={{ "--pl-pct": pct, transitionDelay: `0ms, ${i * 90}ms` }} aria-hidden="true" />
-                    {/* What VoiceOver reads: the share, then two names and «+N» (§ 5.80). */}
+                    {/* What VoiceOver reads: the share, how many votes, then two names and «+N» (§ 5.80). */}
                     {voted && (
                       <span className="pl-sr">
                         {` · ${Math.round((total ? ids.length / total : 0) * 100)}%`}
-                        {names.length ? ` · ${names.length} · ${names.slice(0, 2).map((n) => n.split(" ")[0]).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}` : ""}
+                        {names.length ? ` · ${w.votes(names.length)} · ${names.slice(0, 2).map((n) => n.split(" ")[0]).join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}` : ""}
                       </span>
                     )}
                   </>

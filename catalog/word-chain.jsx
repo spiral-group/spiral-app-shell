@@ -134,11 +134,15 @@ export default function App() {
   const me = Spiral.viewer;
   const first = (id) => (members?.find((m) => m.userId === id)?.displayName ?? id?.replace(/^@/, "").split(":")[0] ?? "—").split(" ")[0];
 
-  const list = Array.isArray(state.words) ? state.words : [];
+  // Each chain is kept under its number (the first has none), so a «New
+  // chain» the room hears late cannot take the words of the one already begun.
+  const turn = Number(state.chain) || 0;
+  const at = (name) => (turn ? `${name}${turn}` : name);
+  const list = Array.isArray(state[at("words")]) ? state[at("words")] : [];
   const { chain, seen } = useMemo(() => link(list), [JSON.stringify(list)]);
   const last = chain[chain.length - 1];
   const need = last ? tail(last.w) : "";
-  const ended = isObject(state.ended) ? state.ended : null;
+  const ended = isObject(state[at("ended")]) ? state[at("ended")] : null;
   const full = chain.length >= MAX_CHAIN;
   const over = Boolean(ended) || full;
   const best = Math.max(Number(state.best) || 0, chain.length);
@@ -172,7 +176,7 @@ export default function App() {
     setSure(false);
     sound("pick");
     haptic("light");
-    apply({ batch: { ops: [{ listAppend: { path: "words", item: { id: Math.random().toString(36).slice(2, 8), w: text, by: me } } }, { set: { path: "at", value: now ?? 0 } }] } }, summary({ line: every((w) => w.said(text)), ...callNext }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
+    apply({ batch: { ops: [{ listAppend: { path: at("words"), item: { id: Math.random().toString(36).slice(2, 8), w: text, by: me } } }, { set: { path: "at", value: now ?? 0 } }] } }, summary({ line: every((w) => w.said(text)), ...callNext }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const strike = () => {
@@ -180,7 +184,7 @@ export default function App() {
     sound("tap");
     haptic("medium");
     setNote("");
-    apply({ listRemove: { path: "words", id: last.id } }, summary({ line: every((w) => w.struck(last.w)), mention: last.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
+    apply({ listRemove: { path: at("words"), id: last.id } }, summary({ line: every((w) => w.struck(last.w)), mention: last.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const giveUp = () => {
@@ -190,14 +194,15 @@ export default function App() {
     sound("lose");
     haptic("medium");
     setNote("");
-    apply({ batch: { ops: [{ setIfAbsent: { path: "ended", value: { by: me } } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.quit(w.links(chain.length))), result: last?.by === me ? undefined : last?.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
+    apply({ batch: { ops: [{ setIfAbsent: { path: at("ended"), value: { by: me } } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.quit(w.links(chain.length))), result: last?.by === me ? undefined : last?.by }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const again = () => {
     sound("pop");
     haptic("medium");
     setNote("");
-    apply({ batch: { ops: [{ set: { path: "words", value: [] } }, { del: { path: "ended" } }, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.fresh) }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
+    const old = Object.keys(state).filter((key) => /^(words|ended)\d*$/.test(key)).map((key) => ({ del: { path: key } }));
+    apply({ batch: { ops: [{ set: { path: "chain", value: turn + 1 } }, ...old, { set: { path: "best", value: best } }] } }, summary({ line: every((w) => w.fresh) }))?.catch?.((e) => { if (e?.code !== "full") setNote(w.failed); });
   };
 
   const counts = {};

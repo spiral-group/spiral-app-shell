@@ -64,8 +64,7 @@ const CSS = `
 .cd-sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .cd-town{position:absolute;left:0;right:0;bottom:0;width:100%;height:12%;pointer-events:none}
 .cd-fw{animation:cd-glow 3.4s var(--s-ease-in-out) infinite;opacity:.35}
-.cd.on .cd-town{position:absolute;left:0;right:0;bottom:0;width:100%;height:12%;pointer-events:none}
-.cd-fw{animation-duration:1.1s;opacity:.9}
+.cd.on .cd-fw{animation-duration:1.1s;opacity:.9}
 .cd-head{position:relative;min-width:0}
 .cd-title{color:#fff!important;font-family:ui-rounded,-apple-system,system-ui,sans-serif!important;font-weight:800!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cd-when{display:block;font-size:clamp(11px,3.7cqi,14px);color:#C7D2FE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -94,6 +93,7 @@ const CSS = `
 @keyframes cd-flip{from{transform:rotateX(-80deg);opacity:.2}to{transform:none;opacity:1}}
 @keyframes cd-glow{0%,100%{transform:scale(.85);opacity:.25}50%{transform:scale(1.05);opacity:.6}}
 @keyframes cd-pop{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.cd-fw,.cd.on .cd-fw,.cd-flip,.cd-emoji,.cd-faces > span{animation:none}}
 `;
 
 export default function App() {

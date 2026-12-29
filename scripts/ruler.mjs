@@ -29,6 +29,8 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, webkit } from "playwright";
 
+import { launchSilent } from "./silent-browser.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const outDir = resolve(root, ".ruler");
@@ -108,7 +110,7 @@ export const openRuler = async ({ rebuild = false } = {}) => {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
-  const browser = await webkit.launch({ headless: true });
+  const browser = await launchSilent(webkit);
   /**
    * Stills are drawn in Chromium (question 412): headless WebKit does not
    * paint CSS `preserve-3d`, and the dice post's still was an empty felt.
@@ -270,7 +272,7 @@ export const openRuler = async ({ rebuild = false } = {}) => {
      * - until two drawings agree.
      */
     still: async (source, path, { side = 322, scale = 1.5, language = "en", state = undefined, clock = 0, seed = "" } = {}) => {
-      stillBrowser ??= await chromium.launch({ headless: true });
+      stillBrowser ??= await launchSilent(chromium);
       // Drawn until two drawings agree, byte for byte: now and then (1 in
       // 13 for the shared list's ru still) Chromium set a line of
       // handwriting a pixel wider, a font's fallback not yet in place.
